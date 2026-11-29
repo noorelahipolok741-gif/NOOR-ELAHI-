@@ -38,7 +38,7 @@ jobs:
       - name: Restore Permanent Keystore
         run: |
           mkdir -p ~/.android ~/.config/.android
-          echo "${{ secrets.ANDROID_KEYSTORE_BASE64 }}" | base64 -d > ~/.android/debug.keystore
+          echo "${{ secrets.DEBUG_KEYSTORE_BASE64 }}" | base64 -d > ~/.android/debug.keystore
           cp ~/.android/debug.keystore ~/.config/.android/debug.keystore
 
       - name: Show SHA-1
