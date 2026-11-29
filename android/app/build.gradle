@@ -1,4 +1,4 @@
-Apply plugin: 'com.android.application'
+apply plugin: 'com.android.application'
 
 android {
     namespace "com.noorelahi.learning"
@@ -11,14 +11,12 @@ android {
         versionName "1.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
-             // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
-             // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
     signingConfigs {
         customKeystore {
-            storeFile file("${System.getProperty('user.home')}/.android/debug.keystore")
+            storeFile file('/home/runner/.android/debug.keystore')
             storePassword "polok01967548979"
             keyAlias "myapp"
             keyPassword "polok01967548979"
