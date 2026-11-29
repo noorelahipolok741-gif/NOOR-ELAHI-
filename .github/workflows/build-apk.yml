@@ -43,9 +43,7 @@ jobs:
 
       - name: Show SHA-1
         run: |
-          cd android
-          chmod +x gradlew
-          ./gradlew signingReport -Pandroid.injected.signing.store.password=polok01967548979 -Pandroid.injected.signing.key.password=AmarApp@2026
+          keytool -list -v -keystore ~/.android/debug.keystore -storepass polok01967548979
 
       - name: Build Debug APK
         run: |
