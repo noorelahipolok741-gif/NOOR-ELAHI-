@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { AlertTriangle, Camera, Check, Copy, Eye, EyeOff, Lock, Phone, User, WifiOff } from 'lucide-react';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
@@ -19,6 +19,28 @@ interface AuthSuitcaseScreenProps {
 }
 
 const SAVED_PROFILE_HINT_KEY = 'noor_elahi_login_hint_v1';
+const LAST_LOGIN_VIDEO_IDX_KEY = 'noor_elahi_last_login_video_idx_v1';
+
+const LOGIN_BG_VIDEOS = [
+  '/assets/aistudio/Screencast_2026-11-29_165535_ae27e786.mp4',
+  '/assets/aistudio/Screencast_2026-11-29_165634_cf751ca5.mp4',
+  '/assets/aistudio/Screencast_2026-11-29_165711_60cb8995.mp4',
+  '/assets/aistudio/Screencast_2026-11-29_165742_1091aa7b.mp4',
+] as const;
+
+function pickRandomDifferentStartIndex(): number {
+  const total = LOGIN_BG_VIDEOS.length;
+  try {
+    const rawLast = localStorage.getItem(LAST_LOGIN_VIDEO_IDX_KEY);
+    const lastIdx = rawLast !== null ? Number(rawLast) : -1;
+    const candidates = Array.from({ length: total }, (_, i) => i).filter((i) => i !== lastIdx);
+    const chosen = candidates[Math.floor(Math.random() * candidates.length)] ?? 0;
+    localStorage.setItem(LAST_LOGIN_VIDEO_IDX_KEY, String(chosen));
+    return chosen;
+  } catch {
+    return Math.floor(Math.random() * total);
+  }
+}
 
 async function compressImageToDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -99,6 +121,33 @@ export const AuthSuitcaseScreen: React.FC<AuthSuitcaseScreenProps> = ({
   const [copiedDomain, setCopiedDomain] = useState(false);
   const [profileSaved, setProfileSaved] = useState(false);
   const [formHintError, setFormHintError] = useState('');
+  const [bgVideoIdx, setBgVideoIdx] = useState<number>(() => pickRandomDifferentStartIndex());
+  const bgVideoRef = useRef<HTMLVideoElement | null>(null);
+  const bgErrorCountRef = useRef<number>(0);
+
+  const advanceBgVideo = useCallback(() => {
+    setBgVideoIdx((prev) => {
+      const next = (prev + 1) % LOGIN_BG_VIDEOS.length;
+      try {
+        localStorage.setItem(LAST_LOGIN_VIDEO_IDX_KEY, String(next));
+      } catch {
+        // Ignore storage error
+      }
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    const el = bgVideoRef.current;
+    if (!el) return;
+    el.muted = true;
+    el.defaultMuted = true;
+    el.volume = 0;
+    const playPromise = el.play();
+    if (playPromise && typeof playPromise.catch === 'function') {
+      playPromise.catch(() => {});
+    }
+  }, [bgVideoIdx]);
 
   useEffect(() => {
     try {
@@ -159,27 +208,68 @@ export const AuthSuitcaseScreen: React.FC<AuthSuitcaseScreenProps> = ({
     }
   };
 
+  const currentBgSrc = LOGIN_BG_VIDEOS[bgVideoIdx];
+  const nextBgSrc = LOGIN_BG_VIDEOS[(bgVideoIdx + 1) % LOGIN_BG_VIDEOS.length];
+
   return (
-    <div className="h-[100dvh] w-full bg-[#020617] text-slate-100 overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y pwa-scroll-container px-4 py-6 sm:p-6 relative">
-      {/* Moving Blurred Google RGB Ambient Light Backdrop */}
+    <div className="h-[100dvh] w-full bg-[#04091a] text-slate-100 overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y pwa-scroll-container px-4 py-6 sm:p-6 relative">
+      {/* Offline-Ready Muted Sequential Video Backdrop + Moving Blurred RGB Light Layer */}
       <div className="pointer-events-none fixed inset-0 overflow-hidden">
+        <video
+          ref={bgVideoRef}
+          key={currentBgSrc}
+          src={currentBgSrc}
+          muted
+          autoPlay
+          playsInline
+          preload="auto"
+          aria-hidden="true"
+          onPlaying={() => {
+            bgErrorCountRef.current = 0;
+          }}
+          onEnded={advanceBgVideo}
+          onError={() => {
+            if (bgErrorCountRef.current < LOGIN_BG_VIDEOS.length) {
+              bgErrorCountRef.current += 1;
+              advanceBgVideo();
+            }
+          }}
+          className="absolute inset-0 w-full h-full object-cover scale-[1.06] blur-[4.5px] sm:blur-[5.5px] brightness-[0.8] saturate-[1.18] contrast-[1.05]"
+        />
+        <video
+          key={`preload-${nextBgSrc}`}
+          src={nextBgSrc}
+          muted
+          playsInline
+          preload="auto"
+          aria-hidden="true"
+          className="hidden"
+        />
+
+        {/* Roaming Blurred RGB Color Glows (pure CSS, works 100% offline) */}
         <div
-          className="rgb-orb-blue absolute -top-24 -left-24 w-80 h-80 sm:w-[26rem] sm:h-[26rem] rounded-full blur-[96px]"
-          style={{ background: 'radial-gradient(circle, rgba(66,133,244,0.48) 0%, rgba(66,133,244,0) 70%)' }}
+          className="rgb-orb-blue mix-blend-screen absolute -top-24 -left-24 w-80 h-80 sm:w-[28rem] sm:h-[28rem] rounded-full blur-[78px] sm:blur-[96px]"
+          style={{ background: 'radial-gradient(circle, rgba(66,133,244,0.62) 0%, rgba(6,182,212,0.22) 45%, rgba(66,133,244,0) 72%)' }}
         />
         <div
-          className="rgb-orb-red absolute top-1/4 -right-28 w-80 h-80 sm:w-[25rem] sm:h-[25rem] rounded-full blur-[100px]"
-          style={{ background: 'radial-gradient(circle, rgba(234,67,53,0.42) 0%, rgba(234,67,53,0) 70%)' }}
+          className="rgb-orb-red mix-blend-screen absolute top-1/4 -right-24 w-80 h-80 sm:w-[26rem] sm:h-[26rem] rounded-full blur-[82px] sm:blur-[100px]"
+          style={{ background: 'radial-gradient(circle, rgba(234,67,53,0.54) 0%, rgba(236,72,153,0.22) 45%, rgba(234,67,53,0) 72%)' }}
         />
         <div
-          className="rgb-orb-yellow absolute bottom-12 -left-20 w-72 h-72 sm:w-[22rem] sm:h-[22rem] rounded-full blur-[96px]"
-          style={{ background: 'radial-gradient(circle, rgba(251,188,5,0.32) 0%, rgba(251,188,5,0) 70%)' }}
+          className="rgb-orb-yellow mix-blend-screen absolute bottom-10 -left-16 w-72 h-72 sm:w-[24rem] sm:h-[24rem] rounded-full blur-[78px] sm:blur-[96px]"
+          style={{ background: 'radial-gradient(circle, rgba(251,188,5,0.42) 0%, rgba(249,115,22,0.18) 45%, rgba(251,188,5,0) 72%)' }}
         />
         <div
-          className="rgb-orb-green absolute -bottom-24 right-0 w-80 h-80 sm:w-[26rem] sm:h-[26rem] rounded-full blur-[100px]"
-          style={{ background: 'radial-gradient(circle, rgba(52,168,83,0.42) 0%, rgba(52,168,83,0) 70%)' }}
+          className="rgb-orb-green mix-blend-screen absolute -bottom-24 right-0 w-80 h-80 sm:w-[28rem] sm:h-[28rem] rounded-full blur-[82px] sm:blur-[100px]"
+          style={{ background: 'radial-gradient(circle, rgba(52,168,83,0.54) 0%, rgba(16,185,129,0.22) 45%, rgba(52,168,83,0) 72%)' }}
         />
-        <div className="absolute inset-0 bg-[#020617]/55" />
+        <div
+          className="rgb-orb-violet mix-blend-screen absolute top-1/3 left-1/4 w-72 h-72 sm:w-[24rem] sm:h-[24rem] rounded-full blur-[84px] sm:blur-[104px]"
+          style={{ background: 'radial-gradient(circle, rgba(139,92,246,0.48) 0%, rgba(56,189,248,0.18) 45%, rgba(139,92,246,0) 72%)' }}
+        />
+
+        {/* Balanced Cinematic Contrast Scrim (preserves animation visibility while keeping UI crisp) */}
+        <div className="absolute inset-0 bg-gradient-to-b from-slate-950/35 via-slate-950/25 to-slate-950/45" />
       </div>
 
       <div className="relative z-10 min-h-full w-full flex flex-col items-center justify-center py-2">
@@ -229,7 +319,7 @@ export const AuthSuitcaseScreen: React.FC<AuthSuitcaseScreenProps> = ({
             <div className="relative rounded-[26px] p-[2.5px] overflow-hidden shadow-[0_24px_75px_rgba(2,6,23,0.9)]">
               <div aria-hidden="true" className="rgb-running-border-spinner" />
 
-              <div className="relative z-10 rounded-[23.5px] bg-[#070d1f]/95 backdrop-blur-2xl overflow-hidden">
+              <div className="relative z-10 rounded-[23.5px] bg-[#070d1f]/82 backdrop-blur-xl overflow-hidden">
                 {/* Inner Subtle Colorful Ambient Tint */}
                 <div
                   aria-hidden="true"

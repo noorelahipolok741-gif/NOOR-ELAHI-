@@ -138,6 +138,45 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
     return allDownloads.filter((d) => d.subjectId === selectedSubjectId);
   }, [allDownloads, selectedSubjectId]);
 
+  const groupedSectionDownloads = useMemo(() => {
+    if (!selectedSubjectId || subjectDownloads.length === 0) return [];
+    const subjectDoc = subjects[selectedSubjectId];
+    const groups: Array<{ key: string; title: string; records: DownloadRecord[] }> = [];
+    const byKey = new Map<string, { key: string; title: string; records: DownloadRecord[] }>();
+
+    for (const rec of subjectDownloads) {
+      const key = rec.sectionId || rec.sectionTitle || '__other__';
+      const existing = byKey.get(key);
+      if (existing) {
+        existing.records.push(rec);
+      } else {
+        byKey.set(key, {
+          key,
+          title: rec.sectionTitle || selectedMeta?.name || 'অন্যান্য ডাউনলোড',
+          records: [rec],
+        });
+      }
+    }
+
+    for (const sec of subjectDoc?.sections || []) {
+      const g = byKey.get(sec.id);
+      if (g) {
+        groups.push({
+          ...g,
+          title: sec.title?.trim() || g.title,
+        });
+        byKey.delete(sec.id);
+      }
+    }
+    for (const leftover of byKey.values()) {
+      groups.push(leftover);
+    }
+    for (const g of groups) {
+      g.records.sort((a, b) => (a.classNumber || 0) - (b.classNumber || 0));
+    }
+    return groups;
+  }, [selectedSubjectId, subjectDownloads, subjects, selectedMeta]);
+
   const triggerDeviceStorageScan = async () => {
     if (scanning || scanProgress?.active) return;
 
@@ -401,108 +440,126 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
               </p>
             </div>
           ) : (
-            <div className="space-y-3.5">
-              {subjectDownloads.map((rec) => {
-                const hasLocalVideo = Boolean(rec.hasLocalVideo || rec.localVideoUri);
-                const hasLocalPdf = Boolean(rec.hasLocalPdf || rec.localPdfUri);
-                return (
+            <div className="space-y-6">
+              {groupedSectionDownloads.map((group) => (
                 <div
-                  key={rec.itemId}
-                  className="rounded-3xl bg-gradient-to-br from-slate-900 via-slate-900 to-slate-950 border border-slate-800 p-4 space-y-3"
+                  key={group.key}
+                  className="rounded-3xl bg-[#182338]/95 border border-slate-600/70 shadow-lg shadow-black/35 p-4 sm:p-5 space-y-4"
                 >
-                  {/* Header: Section Title + Class Number + Video Name + Export + Delete */}
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0 space-y-0.5">
-                      <p className="text-xs font-semibold text-emerald-400 truncate">
-                        {rec.sectionTitle || selectedMeta.name} · ক্লাস {rec.classNumber}
-                      </p>
-                      <h4 className="text-sm sm:text-base font-bold text-white truncate">
-                        {rec.videoName}
-                      </h4>
-                      {rec.matchedFileName && (
-                        <p className="text-[11px] text-cyan-300/90 truncate">
-                          ডিভাইস ফাইল: {rec.matchedFileName}
-                        </p>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      {(hasLocalVideo || hasLocalPdf) && (
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            const res = await exportOfflineItemToPhone(rec.itemId, rec.videoName);
-                            if (res.ok) {
-                              if (res.localVideoUri || res.localPdfUri) {
-                                await onRestoreMatchedRecords([
-                                  {
-                                    ...rec,
-                                    localVideoUri: res.localVideoUri || rec.localVideoUri,
-                                    localPdfUri: res.localPdfUri || rec.localPdfUri,
-                                  },
-                                ]);
-                              }
-                              setScanResultMsg(
-                                res.folder
-                                  ? `“${rec.videoName}” আপনার ফোনের ${res.folder} ফোল্ডারে সেভ করা হয়েছে।`
-                                  : `“${rec.videoName}” আপনার মোবাইলের ফোল্ডার / Downloads-এ সেভ করা হয়েছে।`
-                              );
-                            }
-                          }}
-                          className="h-9 px-2.5 rounded-xl bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 hover:bg-cyan-500/20 text-[11px] font-semibold flex items-center gap-1 transition"
-                          title="ডিভাইস স্টোরেজে সেভ করুন"
-                        >
-                          <Download className="w-3.5 h-3.5" />
-                          <span>ফোনে সেভ</span>
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteItem(rec)}
-                        className="min-w-[38px] min-h-[38px] rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-400 hover:bg-rose-500/20 flex items-center justify-center shrink-0 transition"
-                        aria-label="ডিলিট করুন"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
+                  <div className="flex items-center justify-between gap-3 border-b border-slate-600/50 pb-3">
+                    <h4 className="text-base sm:text-lg font-bold text-white truncate">
+                      {group.title}
+                    </h4>
+                    <span className="shrink-0 text-xs font-mono-num font-semibold text-emerald-300 bg-slate-950/90 border border-slate-600/60 rounded-xl px-2.5 py-1">
+                      মোট {group.records.length}টি ক্লাস
+                    </span>
                   </div>
 
-                  {/* Colorful Rectangular Split Box: Strictly Offline-Available Video & PDF */}
-                  <div className="grid grid-cols-2 gap-2.5">
-                    <button
-                      type="button"
-                      disabled={!hasLocalVideo}
-                      onClick={() => {
-                        if (!hasLocalVideo) {
-                          onOfflineAlert();
-                          return;
-                        }
-                        onPlayDownloaded(rec);
-                      }}
-                      className="rounded-2xl bg-gradient-to-br from-emerald-600/25 via-teal-600/20 to-cyan-600/25 border border-emerald-400/35 hover:border-emerald-400/70 p-3.5 flex items-center justify-center gap-2 text-emerald-200 font-semibold text-xs sm:text-sm active:scale-[0.98] transition disabled:opacity-35 disabled:grayscale"
-                    >
-                      <Video className="w-4 h-4 text-emerald-400 shrink-0" />
-                      <span>{hasLocalVideo ? 'ভিডিও দেখুন' : 'ভিডিও সেভ নেই'}</span>
-                    </button>
+                  <div className="space-y-3.5">
+                    {group.records.map((rec) => {
+                      const hasLocalVideo = Boolean(rec.hasLocalVideo || rec.localVideoUri);
+                      const hasLocalPdf = Boolean(rec.hasLocalPdf || rec.localPdfUri);
+                      return (
+                      <div
+                        key={rec.itemId}
+                        className="rounded-3xl bg-[#090f1f] border border-slate-700/75 p-4 space-y-3"
+                      >
+                        {/* Header: Section Title + Class Number + Video Name + Export + Delete */}
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0 space-y-0.5">
+                            <p className="text-xs font-semibold text-emerald-400 truncate">
+                              {rec.sectionTitle || selectedMeta.name} · ক্লাস {rec.classNumber}
+                            </p>
+                            <h4 className="text-sm sm:text-base font-bold text-white truncate">
+                              {rec.videoName}
+                            </h4>
+                            {rec.matchedFileName && (
+                              <p className="text-[11px] text-cyan-300/90 truncate">
+                                ডিভাইস ফাইল: {rec.matchedFileName}
+                              </p>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {(hasLocalVideo || hasLocalPdf) && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const res = await exportOfflineItemToPhone(rec.itemId, rec.videoName);
+                                  if (res.ok) {
+                                    if (res.localVideoUri || res.localPdfUri) {
+                                      await onRestoreMatchedRecords([
+                                        {
+                                          ...rec,
+                                          localVideoUri: res.localVideoUri || rec.localVideoUri,
+                                          localPdfUri: res.localPdfUri || rec.localPdfUri,
+                                        },
+                                      ]);
+                                    }
+                                    setScanResultMsg(
+                                      res.folder
+                                        ? `“${rec.videoName}” আপনার ফোনের ${res.folder} ফোল্ডারে সেভ করা হয়েছে।`
+                                        : `“${rec.videoName}” আপনার মোবাইলের ফোল্ডার / Downloads-এ সেভ করা হয়েছে।`
+                                    );
+                                  }
+                                }}
+                                className="h-9 px-2.5 rounded-xl bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 hover:bg-cyan-500/20 text-[11px] font-semibold flex items-center gap-1 transition"
+                                title="ডিভাইস স্টোরেজে সেভ করুন"
+                              >
+                                <Download className="w-3.5 h-3.5" />
+                                <span>ফোনে সেভ</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteItem(rec)}
+                              className="min-w-[38px] min-h-[38px] rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-400 hover:bg-rose-500/20 flex items-center justify-center shrink-0 transition"
+                              aria-label="ডিলিট করুন"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </div>
 
-                    <button
-                      type="button"
-                      disabled={!hasLocalPdf}
-                      onClick={() => {
-                        if (!hasLocalPdf) {
-                          onOfflineAlert();
-                          return;
-                        }
-                        onOpenDownloadedPdf(rec);
-                      }}
-                      className="rounded-2xl bg-gradient-to-br from-indigo-600/25 via-violet-600/20 to-purple-600/25 border border-indigo-400/35 hover:border-indigo-400/70 p-3.5 flex items-center justify-center gap-2 text-indigo-200 font-semibold text-xs sm:text-sm active:scale-[0.98] transition disabled:opacity-35 disabled:grayscale"
-                    >
-                      <FileText className="w-4 h-4 text-indigo-300 shrink-0" />
-                      <span>{hasLocalPdf ? 'PDF পড়ুন' : 'PDF সেভ নেই'}</span>
-                    </button>
+                        {/* Colorful Rectangular Split Box: Strictly Offline-Available Video & PDF */}
+                        <div className="grid grid-cols-2 gap-2.5">
+                          <button
+                            type="button"
+                            disabled={!hasLocalVideo}
+                            onClick={() => {
+                              if (!hasLocalVideo) {
+                                onOfflineAlert();
+                                return;
+                              }
+                              onPlayDownloaded(rec);
+                            }}
+                            className="rounded-2xl bg-gradient-to-br from-emerald-600/25 via-teal-600/20 to-cyan-600/25 border border-emerald-400/35 hover:border-emerald-400/70 p-3.5 flex items-center justify-center gap-2 text-emerald-200 font-semibold text-xs sm:text-sm active:scale-[0.98] transition disabled:opacity-35 disabled:grayscale"
+                          >
+                            <Video className="w-4 h-4 text-emerald-400 shrink-0" />
+                            <span>{hasLocalVideo ? 'ভিডিও দেখুন' : 'ভিডিও সেভ নেই'}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={!hasLocalPdf}
+                            onClick={() => {
+                              if (!hasLocalPdf) {
+                                onOfflineAlert();
+                                return;
+                              }
+                              onOpenDownloadedPdf(rec);
+                            }}
+                            className="rounded-2xl bg-gradient-to-br from-indigo-600/25 via-violet-600/20 to-purple-600/25 border border-indigo-400/35 hover:border-indigo-400/70 p-3.5 flex items-center justify-center gap-2 text-indigo-200 font-semibold text-xs sm:text-sm active:scale-[0.98] transition disabled:opacity-35 disabled:grayscale"
+                          >
+                            <FileText className="w-4 h-4 text-indigo-300 shrink-0" />
+                            <span>{hasLocalPdf ? 'PDF পড়ুন' : 'PDF সেভ নেই'}</span>
+                          </button>
+                        </div>
+                      </div>
+                      );
+                    })}
                   </div>
                 </div>
-                );
-              })}
+              ))}
             </div>
           )}
         </div>

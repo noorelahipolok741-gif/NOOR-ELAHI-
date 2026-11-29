@@ -579,30 +579,30 @@ export const SubjectsView: React.FC<SubjectsViewProps> = ({
             return (
               <div
                 key={section.id}
-                className="rounded-3xl bg-slate-900/80 border border-slate-800 p-4 sm:p-5 space-y-4"
+                className="rounded-3xl bg-[#182338]/95 border border-slate-600/70 shadow-lg shadow-black/35 p-4 sm:p-5 space-y-4"
               >
-                <div className="flex items-start justify-between gap-3 border-b border-slate-800/80 pb-3">
+                <div className="flex items-start justify-between gap-3 border-b border-slate-600/50 pb-3">
                   <div className="space-y-1 min-w-0">
                     <h3 className="text-base sm:text-lg font-bold text-white">
                       {section.title || 'শিরোনামহীন'}
                     </h3>
                     {section.description?.trim() && (
-                      <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">
+                      <p className="text-xs sm:text-sm text-slate-300/85 leading-relaxed">
                         {section.description}
                       </p>
                     )}
                   </div>
-                  <span className="shrink-0 text-xs font-mono-num font-semibold text-emerald-400 bg-slate-950 border border-slate-800 rounded-xl px-2.5 py-1">
+                  <span className="shrink-0 text-xs font-mono-num font-semibold text-emerald-300 bg-slate-950/90 border border-slate-600/60 rounded-xl px-2.5 py-1">
                     মোট {totalSlotsCount}টি ক্লাস
                   </span>
                 </div>
 
                 {totalSlotsCount === 0 ? (
-                  <div className="rounded-2xl bg-slate-950/80 border border-slate-800/80 p-4 grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-center">
-                    <div className="rounded-xl bg-slate-900/70 border border-dashed border-slate-800 px-3 py-3 text-xs text-slate-400">
+                  <div className="rounded-2xl bg-[#090f1f] border border-slate-700/75 p-4 grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-center">
+                    <div className="rounded-xl bg-slate-900/75 border border-dashed border-slate-700 px-3 py-3 text-xs text-slate-400">
                       কোন ভিডিও দেওয়া হয়নি
                     </div>
-                    <div className="rounded-xl bg-slate-900/70 border border-dashed border-slate-800 px-3 py-3 text-xs text-slate-400">
+                    <div className="rounded-xl bg-slate-900/75 border border-dashed border-slate-700 px-3 py-3 text-xs text-slate-400">
                       কোন পিডিএফ দেওয়া হয়নি
                     </div>
                   </div>
@@ -629,7 +629,7 @@ export const SubjectsView: React.FC<SubjectsViewProps> = ({
                       return (
                         <div
                           key={item.id}
-                          className="rounded-3xl bg-slate-950/90 border border-slate-800 p-4 flex flex-col justify-between gap-3.5"
+                          className="rounded-3xl bg-[#090f1f] border border-slate-700/75 p-4 flex flex-col justify-between gap-3.5"
                         >
                           <div className="flex items-start justify-between gap-3">
                             <div className="space-y-1 min-w-0">

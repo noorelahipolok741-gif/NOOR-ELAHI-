@@ -682,12 +682,20 @@ export const FileVaultModal: React.FC<FileVaultModalProps> = ({
             />
           </div>
 
-          <div className="space-y-4">
+          <div className="space-y-6">
             {draftSections.map((section, sIdx) => (
               <div
                 key={section.id}
-                className="rounded-3xl bg-slate-900/90 border border-slate-700/80 p-4 space-y-3.5 relative"
+                className="rounded-3xl bg-[#182338]/95 border border-slate-600/75 shadow-lg shadow-black/35 p-4 sm:p-5 space-y-4 relative"
               >
+                <div className="flex items-center justify-between gap-2 border-b border-slate-600/50 pb-2.5">
+                  <span className="text-xs font-bold text-cyan-300">
+                    শিরোনাম {sIdx + 1}
+                  </span>
+                  <span className="text-xs font-mono-num font-semibold text-emerald-300 bg-slate-950/90 border border-slate-600/60 rounded-xl px-2.5 py-0.5">
+                    মোট {section.items.length}টি ক্লাস
+                  </span>
+                </div>
                 <div className="flex items-start gap-2.5">
                   <div className="flex-1 space-y-2.5">
                     <input
@@ -697,7 +705,7 @@ export const FileVaultModal: React.FC<FileVaultModalProps> = ({
                         updateSectionField(section.id, 'title', e.target.value)
                       }
                       placeholder={`শিরোনাম ${sIdx + 1} (যেমন: সৃজনশীল সাজেশন / সংক্ষিপ্ত প্রশ্ন)`}
-                      className="w-full h-11 px-3.5 rounded-xl bg-slate-950 border border-slate-800 focus:border-cyan-400 text-sm font-semibold text-white outline-none"
+                      className="w-full h-11 px-3.5 rounded-xl bg-slate-950 border border-slate-700/80 focus:border-cyan-400 text-sm font-semibold text-white outline-none"
                     />
                     <input
                       type="text"
@@ -706,7 +714,7 @@ export const FileVaultModal: React.FC<FileVaultModalProps> = ({
                         updateSectionField(section.id, 'description', e.target.value)
                       }
                       placeholder="শিরোনামের ছোট ডিসক্রিপশন লিখুন..."
-                      className="w-full h-10 px-3.5 rounded-xl bg-slate-950 border border-slate-800 focus:border-cyan-400 text-xs text-slate-200 outline-none"
+                      className="w-full h-10 px-3.5 rounded-xl bg-slate-950 border border-slate-700/80 focus:border-cyan-400 text-xs text-slate-200 outline-none"
                     />
                   </div>
 
@@ -742,7 +750,7 @@ export const FileVaultModal: React.FC<FileVaultModalProps> = ({
                     return (
                     <div
                       key={item.id}
-                      className="rounded-2xl bg-slate-950 border border-slate-800 p-3.5 space-y-2.5"
+                      className="rounded-2xl bg-[#090f1f] border border-slate-700/75 p-3.5 space-y-2.5"
                     >
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="text-xs font-mono-num text-cyan-400 font-semibold shrink-0">
