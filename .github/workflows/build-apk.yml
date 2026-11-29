@@ -45,7 +45,7 @@ jobs:
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew signingReport -Pandroid.injected.signing.store.password=AmarApp@2026 -Pandroid.injected.signing.key.password=AmarApp@2026
+          ./gradlew signingReport -Pandroid.injected.signing.store.password=polok01967548979 -Pandroid.injected.signing.key.password=AmarApp@2026
 
       - name: Build Debug APK
         run: |
