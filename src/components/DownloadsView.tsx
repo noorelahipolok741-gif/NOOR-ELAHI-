@@ -105,9 +105,19 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
   const [scanning, setScanning] = useState(false);
   const [permModalOpen, setPermModalOpen] = useState(false);
   const [permStatus, setPermStatus] = useState<StoragePermissionStatus | null>(null);
+  const [selectedSectionKey, setSelectedSectionKey] = useState<string | null>(null);
 
   useBackOverlay(Boolean(confirmDeleteItem), () => setConfirmDeleteItem(null), 'dl-confirm-delete');
   useBackOverlay(permModalOpen, () => setPermModalOpen(false), 'dl-storage-perm');
+  useBackOverlay(
+    Boolean(selectedSubjectId && selectedSectionKey),
+    () => setSelectedSectionKey(null),
+    'dl-section'
+  );
+
+  useEffect(() => {
+    setSelectedSectionKey(null);
+  }, [selectedSubjectId]);
 
   const refreshPermStatus = () => {
     getStoragePermissionStatus()
@@ -141,8 +151,16 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
   const groupedSectionDownloads = useMemo(() => {
     if (!selectedSubjectId || subjectDownloads.length === 0) return [];
     const subjectDoc = subjects[selectedSubjectId];
-    const groups: Array<{ key: string; title: string; records: DownloadRecord[] }> = [];
-    const byKey = new Map<string, { key: string; title: string; records: DownloadRecord[] }>();
+    const groups: Array<{
+      key: string;
+      title: string;
+      totalClasses: number;
+      records: DownloadRecord[];
+    }> = [];
+    const byKey = new Map<
+      string,
+      { key: string; title: string; totalClasses: number; records: DownloadRecord[] }
+    >();
 
     for (const rec of subjectDownloads) {
       const key = rec.sectionId || rec.sectionTitle || '__other__';
@@ -153,6 +171,7 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
         byKey.set(key, {
           key,
           title: rec.sectionTitle || selectedMeta?.name || 'অন্যান্য ডাউনলোড',
+          totalClasses: 0,
           records: [rec],
         });
       }
@@ -161,21 +180,37 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
     for (const sec of subjectDoc?.sections || []) {
       const g = byKey.get(sec.id);
       if (g) {
+        const secTotal = (sec.items || []).length;
         groups.push({
           ...g,
           title: sec.title?.trim() || g.title,
+          totalClasses: Math.max(secTotal, g.records.length),
         });
         byKey.delete(sec.id);
       }
     }
     for (const leftover of byKey.values()) {
-      groups.push(leftover);
+      groups.push({
+        ...leftover,
+        totalClasses: leftover.records.length,
+      });
     }
     for (const g of groups) {
       g.records.sort((a, b) => (a.classNumber || 0) - (b.classNumber || 0));
     }
     return groups;
   }, [selectedSubjectId, subjectDownloads, subjects, selectedMeta]);
+
+  const selectedSectionGroup = useMemo(
+    () => groupedSectionDownloads.find((g) => g.key === selectedSectionKey) || null,
+    [groupedSectionDownloads, selectedSectionKey]
+  );
+
+  useEffect(() => {
+    if (selectedSectionKey && !selectedSectionGroup) {
+      setSelectedSectionKey(null);
+    }
+  }, [selectedSectionKey, selectedSectionGroup]);
 
   const triggerDeviceStorageScan = async () => {
     if (scanning || scanProgress?.active) return;
@@ -413,57 +448,49 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
             );
           })}
         </div>
-      ) : (
+      ) : selectedSectionGroup ? (
         <div className="space-y-4">
           <div className="flex items-center gap-3">
             <button
               type="button"
-              onClick={() => setSelectedSubjectId(null)}
+              onClick={() => setSelectedSectionKey(null)}
               className="min-w-[44px] min-h-[44px] rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-center text-slate-200 hover:bg-slate-800 transition"
-              aria-label="পিছনে যান"
+              aria-label="শিরোনাম তালিকায় ফিরুন"
             >
               <ArrowLeft className="w-5 h-5" />
             </button>
-            <div>
-              <p className={`text-xs font-medium ${selectedMeta.accentText}`}>ডাউনলোড তালিকা</p>
-              <h3 className="text-lg font-bold text-white">{selectedMeta.name}</h3>
+            <div className="min-w-0 flex-1">
+              <p className={`text-xs font-medium truncate ${selectedMeta.accentText}`}>
+                {selectedMeta.name} · ডাউনলোড তালিকা
+              </p>
+              <h3 className="text-lg font-bold text-white truncate">
+                {selectedSectionGroup.title}
+              </h3>
             </div>
+            <span className="shrink-0 text-xs font-mono-num font-bold text-emerald-300 bg-slate-950/90 border border-slate-600/70 rounded-xl px-3 py-1.5">
+              {selectedSectionGroup.records.length}/{selectedSectionGroup.totalClasses}
+            </span>
           </div>
 
-          {subjectDownloads.length === 0 ? (
-            <div className="rounded-3xl bg-slate-900/70 border border-slate-800 p-8 text-center space-y-1.5">
-              <p className="text-sm font-semibold text-slate-300">
-                এই বিষয়ে কোনো ফাইল ডাউনলোড করা নেই
-              </p>
-              <p className="text-xs text-slate-500">
-                অনলাইন থেকে ডাউনলোড করুন অথবা ফোনের স্টোরেজ স্ক্যান করুন।
-              </p>
+          <div className="rounded-3xl bg-[#182338]/95 border border-slate-600/70 shadow-lg shadow-black/35 p-4 sm:p-5 space-y-4">
+            <div className="flex items-center justify-between gap-3 border-b border-slate-600/50 pb-3">
+              <h4 className="text-base sm:text-lg font-bold text-white truncate">
+                {selectedSectionGroup.title}
+              </h4>
+              <span className="shrink-0 text-xs font-mono-num font-semibold text-emerald-300 bg-slate-950/90 border border-slate-600/60 rounded-xl px-2.5 py-1">
+                ডাউনলোড {selectedSectionGroup.records.length}/{selectedSectionGroup.totalClasses}
+              </span>
             </div>
-          ) : (
-            <div className="space-y-6">
-              {groupedSectionDownloads.map((group) => (
-                <div
-                  key={group.key}
-                  className="rounded-3xl bg-[#182338]/95 border border-slate-600/70 shadow-lg shadow-black/35 p-4 sm:p-5 space-y-4"
-                >
-                  <div className="flex items-center justify-between gap-3 border-b border-slate-600/50 pb-3">
-                    <h4 className="text-base sm:text-lg font-bold text-white truncate">
-                      {group.title}
-                    </h4>
-                    <span className="shrink-0 text-xs font-mono-num font-semibold text-emerald-300 bg-slate-950/90 border border-slate-600/60 rounded-xl px-2.5 py-1">
-                      মোট {group.records.length}টি ক্লাস
-                    </span>
-                  </div>
 
-                  <div className="space-y-3.5">
-                    {group.records.map((rec) => {
-                      const hasLocalVideo = Boolean(rec.hasLocalVideo || rec.localVideoUri);
-                      const hasLocalPdf = Boolean(rec.hasLocalPdf || rec.localPdfUri);
-                      return (
-                      <div
-                        key={rec.itemId}
-                        className="rounded-3xl bg-[#090f1f] border border-slate-700/75 p-4 space-y-3"
-                      >
+            <div className="space-y-3.5">
+              {selectedSectionGroup.records.map((rec) => {
+                const hasLocalVideo = Boolean(rec.hasLocalVideo || rec.localVideoUri);
+                const hasLocalPdf = Boolean(rec.hasLocalPdf || rec.localPdfUri);
+                return (
+                <div
+                  key={rec.itemId}
+                  className="rounded-3xl bg-[#090f1f] border border-slate-700/75 p-4 space-y-3"
+                >
                         {/* Header: Section Title + Class Number + Video Name + Export + Delete */}
                         <div className="flex items-start justify-between gap-3">
                           <div className="min-w-0 space-y-0.5">
@@ -557,8 +584,59 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                       </div>
                       );
                     })}
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setSelectedSubjectId(null)}
+              className="min-w-[44px] min-h-[44px] rounded-2xl bg-slate-900 border border-slate-800 flex items-center justify-center text-slate-200 hover:bg-slate-800 transition"
+              aria-label="পিছনে যান"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+            <div>
+              <p className={`text-xs font-medium ${selectedMeta.accentText}`}>ডাউনলোড তালিকা</p>
+              <h3 className="text-lg font-bold text-white">{selectedMeta.name}</h3>
+            </div>
+          </div>
+
+          {subjectDownloads.length === 0 ? (
+            <div className="rounded-3xl bg-slate-900/70 border border-slate-800 p-8 text-center space-y-1.5">
+              <p className="text-sm font-semibold text-slate-300">
+                এই বিষয়ে কোনো ফাইল ডাউনলোড করা নেই
+              </p>
+              <p className="text-xs text-slate-500">
+                অনলাইন থেকে ডাউনলোড করুন অথবা ফোনের স্টোরেজ স্ক্যান করুন।
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3.5">
+              {groupedSectionDownloads.map((group) => (
+                <button
+                  key={group.key}
+                  type="button"
+                  onClick={() => setSelectedSectionKey(group.key)}
+                  className="w-full text-left rounded-3xl bg-[#182338]/95 border border-slate-600/70 hover:border-slate-500 shadow-lg shadow-black/35 p-4 sm:p-5 flex items-center justify-between gap-3 active:scale-[0.98] transition"
+                >
+                  <div className="min-w-0 space-y-1">
+                    <h4 className="text-base sm:text-lg font-bold text-white truncate">
+                      {group.title}
+                    </h4>
+                    <p className="text-xs text-slate-300/90 font-mono-num">
+                      ডাউনলোড করা আছে: {group.records.length}টি ক্লাস
+                    </p>
                   </div>
-                </div>
+                  <div className="flex items-center gap-2.5 shrink-0">
+                    <span className="text-xs sm:text-sm font-mono-num font-bold text-emerald-300 bg-slate-950/90 border border-slate-600/70 rounded-xl px-3 py-1.5">
+                      {group.records.length}/{group.totalClasses}
+                    </span>
+                    <ChevronRight className={`w-5 h-5 ${selectedMeta.accentText}`} />
+                  </div>
+                </button>
               ))}
             </div>
           )}
