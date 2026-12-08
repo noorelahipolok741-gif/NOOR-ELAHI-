@@ -6,12 +6,12 @@ import {
   isUnsupportedVideoHost,
   normalizeMediaUrl,
   resolveDownloadProxyUrl,
-  sanitizeBaseFilename,
   saveOfflineMedia,
   saveToInternalDirectoryIfPermitted,
 } from './offlineStorage';
-import { downloadRemoteFileToCapacitorPublicStorage } from './capacitorScanner';
+import { downloadRemoteFileToCapacitorPublicStorage, isCapacitorNative } from './capacitorScanner';
 import { isNoorNativeStorageAvailable } from './noorStoragePlugin';
+import { ensureCleanMediaFilename, getDirectDownloadSpec } from './googleDriveMedia';
 
 interface InternalTaskState {
   task: DownloadTask;
@@ -351,7 +351,8 @@ class DownloadManager {
 
     const controller = new AbortController();
     state.abortController = controller;
-    const baseName = sanitizeBaseFilename(state.task.videoName || `Class_${state.task.classNumber}`);
+    const videoFilename = ensureCleanMediaFilename(state.task.videoName || `Class_${state.task.classNumber}`, 'video');
+    const pdfFilename = ensureCleanMediaFilename(state.task.videoName || `Class_${state.task.classNumber}`, 'pdf');
 
     this.startSmoothTicker(state);
 
@@ -369,14 +370,12 @@ class DownloadManager {
           (isUnsupportedVideoHost(state.task.videoUrl) || isHlsUrl(state.task.videoUrl))
       );
 
-      // Google Drive large videos (e.g., 600-700MB) are downloaded directly by the device browser
-      // via https://drive.google.com/uc?export=download&id=FILE_ID (triggered cleanly on user click)
-      // so mobile memory & proxy timeouts never freeze or fail!
+      // Google Drive videos are handed to external browser / system download handler
+      // via direct drive.usercontent.google.com download URL (with uc?export=download fallback)
       if (!state.videoDone && state.task.videoUrl) {
         if (isDriveVideo) {
           state.videoDone = true;
           if (!state.task.pdfUrl) {
-            // Smoothly complete the liquid animation for browser-handed Drive download
             for (const stepPct of [28, 56, 82, 100]) {
               if (controller.signal.aborted) return;
               state.task.progress = stepPct;
@@ -403,8 +402,11 @@ class DownloadManager {
             throw new Error('HLS (.m3u8) স্ট্রিম ডাউনলোড সমর্থিত নয়; সরাসরি MP4 বা Drive লিংক ব্যবহার করুন।');
           }
         } else {
-          const proxyVideoUrl = resolveDownloadProxyUrl(state.task.videoUrl, `${baseName}.mp4`, 'video');
-          if (!proxyVideoUrl || (!proxyVideoUrl.includes('/api/') && !getSafeDownloadUrl(proxyVideoUrl))) {
+          const directVideoSpec = getDirectDownloadSpec(state.task.videoUrl, videoFilename, 'video');
+          const targetVideoUrl = isCapacitorNative()
+            ? directVideoSpec.primaryUrl || normalizeMediaUrl(state.task.videoUrl)
+            : resolveDownloadProxyUrl(state.task.videoUrl, videoFilename, 'video');
+          if (!targetVideoUrl || (!targetVideoUrl.includes('/api/') && !getSafeDownloadUrl(targetVideoUrl))) {
             if (state.task.pdfUrl) {
               state.videoDone = true;
             } else {
@@ -414,8 +416,8 @@ class DownloadManager {
             let handledByNative = false;
             if (isNoorNativeStorageAvailable()) {
               const nativeRes = await downloadRemoteFileToCapacitorPublicStorage(
-                proxyVideoUrl,
-                `${baseName}.mp4`,
+                targetVideoUrl,
+                videoFilename,
                 'video/mp4',
                 (ev) => {
                   if (controller.signal.aborted) return;
@@ -461,7 +463,7 @@ class DownloadManager {
                 headers['Range'] = `bytes=${state.videoDownloaded}-`;
               }
 
-              const res = await fetch(proxyVideoUrl, {
+              const res = await fetch(targetVideoUrl, {
                 headers,
                 signal: controller.signal,
               });
@@ -556,10 +558,13 @@ class DownloadManager {
         let fetchedPdfBlob: Blob | undefined;
         let pdfFailureReason = '';
 
+        const pdfSpec = getDirectDownloadSpec(state.task.pdfUrl, pdfFilename, 'pdf');
         try {
-          const proxyPdfUrl = resolveDownloadProxyUrl(state.task.pdfUrl, `${baseName}.pdf`, 'pdf');
-          if (proxyPdfUrl) {
-            const pdfRes = await fetch(proxyPdfUrl, { signal: controller.signal });
+          const targetPdfUrl = isCapacitorNative()
+            ? pdfSpec.primaryUrl || normalizeMediaUrl(state.task.pdfUrl)
+            : resolveDownloadProxyUrl(state.task.pdfUrl, pdfFilename, 'pdf');
+          if (targetPdfUrl) {
+            const pdfRes = await fetch(targetPdfUrl, { signal: controller.signal });
             if (pdfRes.ok) {
               const pdfCt = (pdfRes.headers.get('content-type') || '').toLowerCase();
               if (!pdfCt.includes('text/html') && !pdfCt.includes('application/json')) {
@@ -588,12 +593,13 @@ class DownloadManager {
           pdfFailureReason = err instanceof Error ? err.message : 'PDF ডাউনলোড ব্যর্থ হয়েছে।';
         }
 
-        // Direct CORS fallback if proxy failed
+        // Direct fallback (Drive uc/usercontent or raw HTTPS) if primary attempt failed
         if (!fetchedPdfBlob) {
-          const normalizedPdf = normalizeMediaUrl(state.task.pdfUrl);
-          if (/^https?:\/\//i.test(normalizedPdf)) {
+          const directCandidate =
+            pdfSpec.fallbackUrl || pdfSpec.primaryUrl || normalizeMediaUrl(state.task.pdfUrl);
+          if (/^https?:\/\//i.test(directCandidate)) {
             try {
-              const directRes = await fetch(normalizedPdf, { signal: controller.signal });
+              const directRes = await fetch(directCandidate, { signal: controller.signal });
               if (directRes.ok) {
                 const candidate = await directRes.blob();
                 if (candidate.size > 0 && (await blobHasPdfHeader(candidate))) {
@@ -625,8 +631,9 @@ class DownloadManager {
           state.task.handoffNotice = isDriveVideo
             ? 'ভিডিও ডাউনলোড শুরু হয়েছে'
             : 'ড্রাইভ / ব্রাউজারে PDF ডাউনলোড শুরু হয়েছে';
-          if (isDriveVideo) {
-            state.task.handoffPdfUrl = getSafeDownloadUrl(state.task.pdfUrl) || undefined;
+          if (state.task.pdfUrl) {
+            state.task.handoffPdfUrl =
+              pdfSpec.primaryUrl || getSafeDownloadUrl(state.task.pdfUrl) || undefined;
           }
           this.emit(true);
           window.setTimeout(() => {

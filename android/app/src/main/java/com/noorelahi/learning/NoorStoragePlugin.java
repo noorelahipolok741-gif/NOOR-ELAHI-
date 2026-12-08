@@ -1312,4 +1312,39 @@ public class NoorStoragePlugin extends Plugin {
             }
         });
     }
+
+    @PluginMethod
+    public void openExternalUrl(PluginCall call) {
+        String rawUrl = call.getString("url");
+        if (rawUrl == null || rawUrl.trim().isEmpty()) {
+            call.resolve(new JSObject().put("opened", false));
+            return;
+        }
+        String trimmed = rawUrl.trim();
+        if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) {
+            call.resolve(new JSObject().put("opened", false));
+            return;
+        }
+
+        Activity activity = getActivity();
+        Context ctx = activity != null ? activity : getContext();
+        if (ctx == null) {
+            call.resolve(new JSObject().put("opened", false));
+            return;
+        }
+
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(trimmed));
+            intent.addCategory(Intent.CATEGORY_BROWSABLE);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            if (activity != null) {
+                activity.startActivity(intent);
+            } else {
+                ctx.startActivity(intent);
+            }
+            call.resolve(new JSObject().put("opened", true));
+        } catch (Throwable e) {
+            call.resolve(new JSObject().put("opened", false));
+        }
+    }
 }

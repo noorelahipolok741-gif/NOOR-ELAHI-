@@ -1,5 +1,20 @@
+import { Capacitor } from '@capacitor/core';
 import { DownloadRecord, SubjectDoc } from '../types';
 import { apiUrl } from './api';
+import {
+  buildGoogleDriveDownloadUrls,
+  extractGoogleDriveFileId as extractDriveFileIdFromUrl,
+  normalizeRawMediaUrl,
+  openExternalDownloadUrl,
+} from './googleDriveMedia';
+
+function isNativeCapacitorRuntime(): boolean {
+  try {
+    return Capacitor.isNativePlatform();
+  } catch {
+    return false;
+  }
+}
 
 const DB_NAME = 'noor_elahi_offline_v3';
 const DB_VERSION = 2;
@@ -161,43 +176,7 @@ export async function listOfflineMedia(): Promise<OfflineMediaEntry[]> {
 }
 
 export function getGoogleDriveFileId(rawUrl?: string | null): string | null {
-  if (!rawUrl) return null;
-  const trimmed = rawUrl.replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
-  if (!trimmed) return null;
-
-  // Match /file/d/FILE_ID or /d/FILE_ID
-  const pathIdMatch =
-    trimmed.match(/drive\.google\.com\/file\/(?:u\/\d+\/)?d\/([a-zA-Z0-9_-]+)/i) ||
-    trimmed.match(/docs\.google\.com\/file\/(?:u\/\d+\/)?d\/([a-zA-Z0-9_-]+)/i) ||
-    trimmed.match(/drive\.google\.com\/(?:u\/\d+\/)?d\/([a-zA-Z0-9_-]+)/i);
-  if (pathIdMatch?.[1]) return pathIdMatch[1];
-
-  // Match ?id=FILE_ID or &id=FILE_ID on drive.google.com / docs.google.com / drive.usercontent.google.com
-  const queryIdMatch = trimmed.match(
-    /(?:drive\.google\.com|docs\.google\.com|drive\.usercontent\.google\.com)\/[^\s]*[?&]id=([a-zA-Z0-9_-]+)/i
-  );
-  if (queryIdMatch?.[1]) return queryIdMatch[1];
-
-  try {
-    const u = new URL(normalizeMediaUrl(trimmed));
-    if (
-      !u.hostname.includes('drive.google.com') &&
-      !u.hostname.includes('docs.google.com') &&
-      !u.hostname.includes('drive.usercontent.google.com')
-    ) {
-      return null;
-    }
-    if (u.pathname.includes('/folders/')) return null;
-    const pMatch =
-      u.pathname.match(/\/file(?:\/u\/\d+)?\/d\/([a-zA-Z0-9_-]+)/) ||
-      u.pathname.match(/\/d\/([a-zA-Z0-9_-]+)/);
-    if (pMatch?.[1]) return pMatch[1];
-    const idParam = u.searchParams.get('id');
-    if (idParam && /^[a-zA-Z0-9_-]+$/.test(idParam)) return idParam;
-    return null;
-  } catch {
-    return null;
-  }
+  return extractDriveFileIdFromUrl(rawUrl);
 }
 
 export function getSafeDownloadUrl(rawUrl?: string | null): string | null {
@@ -207,7 +186,7 @@ export function getSafeDownloadUrl(rawUrl?: string | null): string | null {
 
   const driveId = getGoogleDriveFileId(trimmed);
   if (driveId) {
-    return `https://drive.google.com/uc?export=download&id=${driveId}`;
+    return buildGoogleDriveDownloadUrls(driveId).primary;
   }
 
   try {
@@ -229,6 +208,11 @@ export function getSafeDownloadUrl(rawUrl?: string | null): string | null {
   } catch {
     return null;
   }
+}
+
+export function getGoogleDriveFallbackDownloadUrl(rawUrl?: string | null): string | null {
+  const driveId = getGoogleDriveFileId(rawUrl);
+  return driveId ? buildGoogleDriveDownloadUrls(driveId).fallback : null;
 }
 
 export const getDownloadUrl = getSafeDownloadUrl;
@@ -309,75 +293,23 @@ export function isDirectVideoFileUrl(rawUrl?: string | null): boolean {
   }
 }
 
-export function safeOpenExternalUrl(rawUrl?: string | null): boolean {
+export function safeOpenExternalUrl(
+  rawUrl?: string | null,
+  fallbackUrl?: string | null,
+  filename?: string
+): boolean {
   if (!rawUrl || typeof document === 'undefined') return false;
   const trimmed = rawUrl.trim();
   if (!trimmed || trimmed.startsWith('/')) return false;
   if (!/^https?:\/\//i.test(trimmed) && !trimmed.startsWith('blob:')) {
     return false;
   }
-  try {
-    const a = document.createElement('a');
-    a.href = trimmed;
-    a.target = '_blank';
-    a.rel = 'noopener noreferrer';
-    a.style.display = 'none';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    return true;
-  } catch {
-    return false;
-  }
+  void openExternalDownloadUrl(trimmed, fallbackUrl, filename);
+  return true;
 }
 
 export function normalizeMediaUrl(rawUrl: string): string {
-  const trimmed = (rawUrl || '').replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
-  if (!trimmed) return '';
-  if (trimmed.startsWith('blob:') || trimmed.startsWith('data:') || trimmed.startsWith('/')) {
-    return trimmed;
-  }
-  let target = trimmed;
-  if (/\s/.test(target)) {
-    const match = target.match(/(?:https?:\/\/|drive\.google\.com\/|docs\.google\.com\/)[^\s<>"']+/i);
-    if (match?.[0]) target = match[0].replace(/[.,;'">]+$/, '');
-  }
-  const withProto = /^https?:\/\//i.test(target) ? target : `https://${target}`;
-  try {
-    const u = new URL(withProto);
-    if (
-      (u.hostname.includes('docs.google.com') || u.hostname.includes('drive.google.com')) &&
-      (u.pathname.includes('/gview') || u.pathname.includes('/viewer'))
-    ) {
-      const inner = u.searchParams.get('url');
-      if (inner && /^https?:\/\//i.test(inner)) {
-        return normalizeMediaUrl(inner);
-      }
-    }
-    if (u.pathname.toLowerCase().endsWith('/viewer.html') && u.searchParams.get('file')) {
-      const innerFile = u.searchParams.get('file')!;
-      if (/^https?:\/\//i.test(innerFile)) {
-        return normalizeMediaUrl(innerFile);
-      }
-    }
-    if (u.hostname.includes('dropbox.com')) {
-      u.searchParams.delete('dl');
-      u.searchParams.set('raw', '1');
-      return u.toString();
-    }
-    if (u.hostname === 'github.com' && u.pathname.includes('/blob/')) {
-      return `https://raw.githubusercontent.com${u.pathname.replace('/blob/', '/')}`;
-    }
-    if (u.hostname.includes('pixeldrain.com')) {
-      const m = u.pathname.match(/^\/u\/([a-zA-Z0-9_-]+)/);
-      if (m?.[1]) {
-        return `https://pixeldrain.com/api/file/${m[1]}`;
-      }
-    }
-    return u.toString();
-  } catch {
-    return withProto;
-  }
+  return normalizeRawMediaUrl(rawUrl);
 }
 
 export function extractGoogleDriveFileId(rawUrl: string): string | null {
@@ -416,7 +348,7 @@ export function extractGoogleDriveDownloadUrl(rawUrl: string): string | null {
     }
     const driveId = getGoogleDriveFileId(rawUrl);
     if (driveId) {
-      return `https://drive.google.com/uc?export=download&id=${driveId}`;
+      return buildGoogleDriveDownloadUrls(driveId).primary;
     }
     return null;
   } catch {
@@ -524,6 +456,13 @@ export function resolveStreamUrl(rawUrl: string, kind?: 'video' | 'pdf'): string
   if (isHlsUrl(normalized)) {
     return normalized;
   }
+  if (isNativeCapacitorRuntime()) {
+    const driveId = getGoogleDriveFileId(normalized);
+    if (driveId) {
+      return buildGoogleDriveDownloadUrls(driveId).primary;
+    }
+    return normalized;
+  }
   const kindParam = kind ? `&kind=${kind}` : '';
   return apiUrl(`/api/proxy-media?u=${encodeURIComponent(encodeProxyParam(normalized))}${kindParam}`);
 }
@@ -531,6 +470,9 @@ export function resolveStreamUrl(rawUrl: string, kind?: 'video' | 'pdf'): string
 export function resolveHlsProxyUrl(rawUrl: string): string {
   const normalized = normalizeMediaUrl(rawUrl);
   if (!normalized || normalized.startsWith('/')) return '';
+  if (isNativeCapacitorRuntime()) {
+    return normalized;
+  }
   return apiUrl(`/api/proxy-hls?u=${encodeURIComponent(encodeProxyParam(normalized))}`);
 }
 
@@ -542,6 +484,13 @@ export function resolveDownloadProxyUrl(rawUrl: string, filename: string, kind?:
   }
   if (normalized.startsWith('/')) {
     return '';
+  }
+  if (isNativeCapacitorRuntime()) {
+    const driveId = getGoogleDriveFileId(normalized);
+    if (driveId) {
+      return buildGoogleDriveDownloadUrls(driveId).primary;
+    }
+    return getSafeDownloadUrl(normalized) || normalized;
   }
   const kindParam = kind ? `&kind=${kind}` : '';
   return apiUrl(
@@ -727,7 +676,10 @@ export async function saveToInternalDirectoryIfPermitted(
   videoBlob?: Blob,
   pdfBlob?: Blob
 ): Promise<SavedToDeviceResult> {
-  const baseName = sanitizeBaseFilename(videoName);
+  const baseName =
+    sanitizeBaseFilename(videoName)
+      .replace(/\.(pdf|mp4|mkv|webm|mov|m4v)$/i, '')
+      .trim() || 'class_file';
   try {
     if (navigator.storage?.persist) {
       navigator.storage.persist().catch(() => {});

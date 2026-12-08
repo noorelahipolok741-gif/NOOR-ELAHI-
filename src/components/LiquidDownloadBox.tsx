@@ -11,12 +11,11 @@ import {
 } from 'lucide-react';
 import { DownloadTask } from '../types';
 import { downloadManager } from '../lib/downloadManager';
+import { exportOfflineItemToPhone } from '../lib/offlineStorage';
 import {
-  exportOfflineItemToPhone,
-  getGoogleDriveFileId,
-  getSafeDownloadUrl,
-  safeOpenExternalUrl,
-} from '../lib/offlineStorage';
+  getDirectDownloadSpec,
+  openExternalDownloadUrl,
+} from '../lib/googleDriveMedia';
 
 interface LiquidDownloadBoxProps {
   itemId: string;
@@ -54,20 +53,16 @@ export const LiquidDownloadBox: React.FC<LiquidDownloadBoxProps> = ({
 }) => {
   const [exportedNotice, setExportedNotice] = useState(false);
 
-  const safeVideoDlUrl = getSafeDownloadUrl(videoUrl);
-  const safePdfDlUrl = getSafeDownloadUrl(pdfUrl);
-  const fallbackExternalUrl = safeVideoDlUrl || safePdfDlUrl;
+  const videoSpec = getDirectDownloadSpec(videoUrl, videoName || `ক্লাস ${classNumber}`, 'video');
+  const pdfSpec = getDirectDownloadSpec(pdfUrl, videoName || `ক্লাস ${classNumber}`, 'pdf');
+  const fallbackExternalSpec = videoSpec.primaryUrl ? videoSpec : pdfSpec;
 
   const beginDownload = () => {
-    // Synchronously hand Google Drive files to native mobile browser / Drive app download manager
-    // so Drive account selection & background downloads work cleanly without any app error
-    const isDriveVideo = Boolean(videoUrl && getGoogleDriveFileId(videoUrl) && safeVideoDlUrl);
-    const isDrivePdf = Boolean(pdfUrl && getGoogleDriveFileId(pdfUrl) && safePdfDlUrl);
-
-    if (isDriveVideo && safeVideoDlUrl) {
-      safeOpenExternalUrl(safeVideoDlUrl);
-    } else if (isDrivePdf && safePdfDlUrl) {
-      safeOpenExternalUrl(safePdfDlUrl);
+    // Hand Google Drive files to external browser / system download handler with primary + fallback URLs
+    if (videoSpec.isGoogleDrive && videoSpec.primaryUrl) {
+      void openExternalDownloadUrl(videoSpec.primaryUrl, videoSpec.fallbackUrl, videoSpec.filename);
+    } else if (pdfSpec.isGoogleDrive && pdfSpec.primaryUrl) {
+      void openExternalDownloadUrl(pdfSpec.primaryUrl, pdfSpec.fallbackUrl, pdfSpec.filename);
     }
 
     downloadManager.startDownload({
@@ -122,17 +117,22 @@ export const LiquidDownloadBox: React.FC<LiquidDownloadBoxProps> = ({
             </span>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
-            {fallbackExternalUrl && (
-              <a
-                href={fallbackExternalUrl}
-                target="_blank"
-                rel="noopener noreferrer"
+            {fallbackExternalSpec.primaryUrl && (
+              <button
+                type="button"
+                onClick={() =>
+                  void openExternalDownloadUrl(
+                    fallbackExternalSpec.primaryUrl!,
+                    fallbackExternalSpec.fallbackUrl,
+                    fallbackExternalSpec.filename
+                  )
+                }
                 className="px-2.5 py-1.5 rounded-xl bg-cyan-500 text-slate-950 text-[11px] font-bold flex items-center gap-1 active:scale-95 transition"
                 title="ব্রাউজারে সরাসরি ডাউনলোড করুন"
               >
                 <ExternalLink className="w-3 h-3" />
                 <span>সেভ</span>
-              </a>
+              </button>
             )}
             <button
               type="button"
@@ -164,16 +164,21 @@ export const LiquidDownloadBox: React.FC<LiquidDownloadBoxProps> = ({
           <span className="truncate">{task.handoffNotice || 'ড্রাইভে ডাউনলোড শুরু হয়েছে'}</span>
         </div>
         {task.handoffPdfUrl && (
-          <a
-            href={task.handoffPdfUrl}
-            target="_blank"
-            rel="noopener noreferrer"
+          <button
+            type="button"
+            onClick={() =>
+              void openExternalDownloadUrl(
+                task.handoffPdfUrl!,
+                pdfSpec.fallbackUrl,
+                pdfSpec.filename
+              )
+            }
             className="h-12 px-3 rounded-2xl bg-cyan-500 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 shrink-0 active:scale-95 transition"
             title="Google Drive থেকে PDF ডাউনলোড করুন"
           >
             <ExternalLink className="w-3.5 h-3.5 shrink-0" />
             <span>PDF ডাউনলোড</span>
-          </a>
+          </button>
         )}
         <button
           type="button"

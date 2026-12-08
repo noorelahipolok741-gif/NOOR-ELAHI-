@@ -26,10 +26,13 @@ import {
 import { downloadManager } from '../lib/downloadManager';
 import {
   exportOfflineItemToPhone,
-  getSafeDownloadUrl,
   getStoragePermissionStatus,
   StoragePermissionStatus,
 } from '../lib/offlineStorage';
+import {
+  getDirectDownloadSpec,
+  openExternalDownloadUrl,
+} from '../lib/googleDriveMedia';
 import { NativeStoragePermissionState } from '../lib/capacitorScanner';
 import { StoragePermissionModal } from './StoragePermissionModal';
 import { useBackOverlay } from '../hooks/useBackHandler';
@@ -339,17 +342,28 @@ export const DownloadsView: React.FC<DownloadsViewProps> = ({
                   <div className="flex items-center gap-1.5 shrink-0">
                     {task.status === 'error' ? (
                       <>
-                        {(getSafeDownloadUrl(task.videoUrl) || getSafeDownloadUrl(task.pdfUrl)) && (
-                          <a
-                            href={getSafeDownloadUrl(task.videoUrl) || getSafeDownloadUrl(task.pdfUrl) || '#'}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="px-2.5 h-9 rounded-xl bg-cyan-500 text-slate-950 text-xs font-bold flex items-center gap-1"
-                          >
-                            <ExternalLink className="w-3.5 h-3.5" />
-                            <span>সেভ</span>
-                          </a>
-                        )}
+                        {(() => {
+                          const vSpec = getDirectDownloadSpec(task.videoUrl, task.videoName, 'video');
+                          const pSpec = getDirectDownloadSpec(task.pdfUrl, task.videoName, 'pdf');
+                          const spec = vSpec.primaryUrl ? vSpec : pSpec;
+                          if (!spec.primaryUrl) return null;
+                          return (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void openExternalDownloadUrl(
+                                  spec.primaryUrl!,
+                                  spec.fallbackUrl,
+                                  spec.filename
+                                )
+                              }
+                              className="px-2.5 h-9 rounded-xl bg-cyan-500 text-slate-950 text-xs font-bold flex items-center gap-1"
+                            >
+                              <ExternalLink className="w-3.5 h-3.5" />
+                              <span>সেভ</span>
+                            </button>
+                          );
+                        })()}
                         <button
                           type="button"
                           onClick={() => downloadManager.retryTask(task.itemId)}

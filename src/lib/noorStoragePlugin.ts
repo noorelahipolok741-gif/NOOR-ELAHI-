@@ -53,6 +53,7 @@ interface NoorStorageNativePlugin {
   scanPublicFiles(): Promise<{ files: NoorScannedFileItem[]; count: number }>;
   readUriBase64(options: { uri: string }): Promise<{ data: string; sizeBytes: number }>;
   resolvePlayableVideoUri(options: { uri: string }): Promise<{ uri: string; cached?: boolean }>;
+  openExternalUrl(options: { url: string }): Promise<{ opened: boolean }>;
   addListener(
     eventName: 'noorDownloadProgress',
     listenerFunc: (event: NoorDownloadProgressEvent) => void
@@ -236,5 +237,15 @@ export async function resolveNativePlayableVideoUri(uri: string): Promise<string
     return res?.uri || uri;
   } catch {
     return uri;
+  }
+}
+
+export async function openNativeExternalUrl(url: string): Promise<boolean> {
+  if (!isAndroidNative() || !url) return false;
+  try {
+    const res = await NoorStorage.openExternalUrl({ url });
+    return Boolean(res?.opened);
+  } catch {
+    return false;
   }
 }

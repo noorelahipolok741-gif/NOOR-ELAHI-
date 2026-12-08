@@ -26,17 +26,20 @@ import {
   resolveDownloadProxyUrl,
   resolveHlsProxyUrl,
   resolveStreamUrl,
-  safeOpenExternalUrl,
-  sanitizeBaseFilename,
   saveOfflineBlobForClass,
   saveToInternalDirectoryIfPermitted,
 } from '../lib/offlineStorage';
 import {
   downloadRemoteFileToCapacitorPublicStorage,
+  isCapacitorNative,
   isNativeConvertedOrFileUrl,
   prepareNativePlayableVideoSrc,
 } from '../lib/capacitorScanner';
 import { isNoorNativeStorageAvailable } from '../lib/noorStoragePlugin';
+import {
+  getDirectDownloadSpec,
+  openExternalDownloadUrl,
+} from '../lib/googleDriveMedia';
 import { apiUrl } from '../lib/api';
 
 interface PlyrVideoPlayerProps {
@@ -489,6 +492,12 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
           return;
         }
         resolvedAttempted = true;
+        if (isCapacitorNative()) {
+          setIsBuffering(false);
+          setIsPlaying(false);
+          setPlayerError('ভিডিওটি সরাসরি প্লে করা যায়নি। "ব্রাউজার" বা "অফলাইন সেভ" বাটন ব্যবহার করুন।');
+          return;
+        }
         setIsBuffering(true);
 
         try {
@@ -637,12 +646,15 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
     }, 260);
   };
 
+  const videoDownloadSpec = getDirectDownloadSpec(videoUrl, videoName || 'video', 'video');
+
   const openExternalVideo = () => {
-    const driveId = getGoogleDriveFileId(videoUrl);
-    const target = driveId
-      ? `https://drive.google.com/file/d/${driveId}/view`
-      : getSafeDownloadUrl(videoUrl) || normalizeMediaUrl(videoUrl);
-    safeOpenExternalUrl(target);
+    const target =
+      videoDownloadSpec.primaryUrl ||
+      getSafeDownloadUrl(videoUrl) ||
+      normalizeMediaUrl(videoUrl);
+    if (!target) return;
+    void openExternalDownloadUrl(target, videoDownloadSpec.fallbackUrl, videoDownloadSpec.filename);
   };
 
   const handleSaveOfflineVideo = async () => {
@@ -652,13 +664,32 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
     setSaveNotice(null);
 
     try {
-      const filename = `${sanitizeBaseFilename(videoName || 'video')}.mp4`;
-      const proxyUrl = resolveDownloadProxyUrl(videoUrl, filename, 'video');
-      if (!proxyUrl) throw new Error('অফলাইন সেভের জন্য সরাসরি ভিডিও লিংক পাওয়া যায়নি।');
+      const filename = videoDownloadSpec.filename;
+
+      // Google Drive video: extract FILE_ID and hand off directly to external browser / system download handler
+      // using drive.usercontent.google.com/download?id=...&confirm=t (+ uc?export=download fallback)
+      if (videoDownloadSpec.isGoogleDrive && videoDownloadSpec.primaryUrl) {
+        const res = await openExternalDownloadUrl(
+          videoDownloadSpec.primaryUrl,
+          videoDownloadSpec.fallbackUrl,
+          filename
+        );
+        if (res.opened) {
+          setSaveNotice(`ডাউনলোড শুরু হয়েছে: ${filename}`);
+        } else {
+          setSaveNotice('ব্রাউজারে ডাউনলোড খোলা যায়নি। "ব্রাউজার" বাটন দিয়ে চেষ্টা করুন।');
+        }
+        return;
+      }
+
+      const targetDownloadUrl = isCapacitorNative()
+        ? videoDownloadSpec.primaryUrl || normalizeMediaUrl(videoUrl)
+        : resolveDownloadProxyUrl(videoUrl, filename, 'video');
+      if (!targetDownloadUrl) throw new Error('অফলাইন সেভের জন্য সরাসরি ভিডিও লিংক পাওয়া যায়নি।');
 
       if (isNoorNativeStorageAvailable()) {
         const nativeDl = await downloadRemoteFileToCapacitorPublicStorage(
-          proxyUrl,
+          targetDownloadUrl,
           filename,
           'video/mp4',
           (ev) => {
@@ -682,10 +713,12 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
         }
       }
 
-      const res = await fetch(proxyUrl);
+      const res = await fetch(targetDownloadUrl);
       const ct = (res.headers.get('content-type') || '').toLowerCase();
       if (!res.ok || ct.includes('text/html') || ct.includes('application/json')) {
-        throw new Error('ড্রাইভ থেকে সরাসরি সংরক্ষণ করা যায়নি — "ব্রাউজার" থেকে ডাউনলোড করে অফলাইন স্ক্যান করুন।');
+        await openExternalDownloadUrl(targetDownloadUrl, videoDownloadSpec.fallbackUrl, filename);
+        setSaveNotice(`ডাউনলোডের জন্য ব্রাউজারে পাঠানো হয়েছে: ${filename}`);
+        return;
       }
 
       const total = Number(res.headers.get('content-length') || '0');
@@ -727,7 +760,7 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
       });
 
       const deviceSave = await saveToInternalDirectoryIfPermitted(
-        videoName || 'video',
+        filename,
         blob,
         undefined
       );
@@ -747,11 +780,20 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
         matchedFileName: filename,
       });
     } catch (err) {
-      setSaveNotice(
-        err instanceof Error
-          ? err.message
-          : 'ড্রাইভ থেকে সরাসরি সংরক্ষণ হয়নি — ব্রাউজার দিয়ে ডাউনলোড করে স্ক্যান করুন।'
-      );
+      if (videoDownloadSpec.primaryUrl && isCapacitorNative()) {
+        await openExternalDownloadUrl(
+          videoDownloadSpec.primaryUrl,
+          videoDownloadSpec.fallbackUrl,
+          videoDownloadSpec.filename
+        );
+        setSaveNotice(`ডাউনলোডের জন্য ব্রাউজারে খোলা হয়েছে: ${videoDownloadSpec.filename}`);
+      } else {
+        setSaveNotice(
+          err instanceof Error
+            ? err.message
+            : 'ড্রাইভ থেকে সরাসরি সংরক্ষণ হয়নি — ব্রাউজার দিয়ে ডাউনলোড করে স্ক্যান করুন।'
+        );
+      }
     } finally {
       setSavingOffline(false);
       setSavePct(null);
@@ -824,8 +866,23 @@ export const PlyrVideoPlayer: React.FC<PlyrVideoPlayerProps> = ({
       </div>
 
       {saveNotice && (
-        <div className="px-4 py-2 bg-slate-900 border-b border-emerald-500/25 text-xs text-emerald-300 text-center shrink-0">
-          {saveNotice}
+        <div className="px-4 py-2 bg-slate-900 border-b border-emerald-500/25 text-xs text-emerald-300 flex flex-wrap items-center justify-center gap-2 shrink-0">
+          <span>{saveNotice}</span>
+          {videoDownloadSpec.fallbackUrl && (
+            <button
+              type="button"
+              onClick={() =>
+                void openExternalDownloadUrl(
+                  videoDownloadSpec.fallbackUrl!,
+                  videoDownloadSpec.primaryUrl,
+                  videoDownloadSpec.filename
+                )
+              }
+              className="underline font-bold text-cyan-300"
+            >
+              বিকল্প লিংক
+            </button>
+          )}
         </div>
       )}
 
