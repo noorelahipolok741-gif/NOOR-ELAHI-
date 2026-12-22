@@ -1,11 +1,18 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { AlertTriangle, Camera, Check, Copy, Eye, EyeOff, Lock, Phone, User, WifiOff } from 'lucide-react';
+import { AlertTriangle, Camera, Check, Copy, Eye, EyeOff, Loader2, Lock, Mail, Phone, RotateCcw, User, WifiOff } from 'lucide-react';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { useBackOverlay } from '../hooks/useBackHandler';
 
 interface AuthSuitcaseScreenProps {
   onGoogleLogin: (prefill: { name: string; password: string; photoUrl: string }) => Promise<void>;
+  onEmailLogin?: (payload: {
+    email: string;
+    password: string;
+    name: string;
+    photoUrl: string;
+    mode: 'login' | 'signup';
+  }) => Promise<void>;
   onNumberLogin: (payload: {
     phone: string;
     password: string;
@@ -104,6 +111,7 @@ function GoogleMark({ className }: { className?: string }) {
 
 export const AuthSuitcaseScreen: React.FC<AuthSuitcaseScreenProps> = ({
   onGoogleLogin,
+  onEmailLogin,
   onNumberLogin,
   onOpenReportModal,
   authLoading,
@@ -112,7 +120,14 @@ export const AuthSuitcaseScreen: React.FC<AuthSuitcaseScreenProps> = ({
 }) => {
   const isOnline = useOnlineStatus();
   const [showNumberForm, setShowNumberForm] = useState(false);
+  const [showEmailForm, setShowEmailForm] = useState(false);
+  const [emailMode, setEmailMode] = useState<'login' | 'signup'>('login');
+  const [email, setEmail] = useState('');
+  const [emailPassword, setEmailPassword] = useState('');
+  const [showEmailPassword, setShowEmailPassword] = useState(false);
+  const [activeAction, setActiveAction] = useState<'google' | 'email' | 'number' | null>(null);
   useBackOverlay(showNumberForm, () => setShowNumberForm(false), 'auth-number-form');
+  useBackOverlay(showEmailForm, () => setShowEmailForm(false), 'auth-email-form');
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
@@ -124,6 +139,12 @@ export const AuthSuitcaseScreen: React.FC<AuthSuitcaseScreenProps> = ({
   const [bgVideoIdx, setBgVideoIdx] = useState<number>(() => pickRandomDifferentStartIndex());
   const bgVideoRef = useRef<HTMLVideoElement | null>(null);
   const bgErrorCountRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (!authLoading) {
+      setActiveAction(null);
+    }
+  }, [authLoading]);
 
   const advanceBgVideo = useCallback(() => {
     setBgVideoIdx((prev) => {
@@ -446,19 +467,128 @@ export const AuthSuitcaseScreen: React.FC<AuthSuitcaseScreenProps> = ({
                           disabled={authLoading}
                           onClick={() => {
                             persistHint();
+                            setActiveAction('number');
                             onNumberLogin({ phone, password, name, photoUrl });
                           }}
                           className="w-full h-12 rounded-2xl bg-gradient-to-r from-[#4285F4] via-cyan-500 to-emerald-500 text-white font-bold text-sm shadow-lg shadow-cyan-500/25 active:scale-[0.98] transition disabled:opacity-60"
                         >
-                          {authLoading ? 'প্রবেশ করা হচ্ছে...' : 'নাম্বার দিয়ে প্রবেশ করুন'}
+                          {authLoading && activeAction === 'number' ? 'প্রবেশ করা হচ্ছে...' : 'নাম্বার দিয়ে প্রবেশ করুন'}
+                        </button>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+
+                  {/* Alternative Email/Password Login Form */}
+                  <AnimatePresence>
+                    {showEmailForm && onEmailLogin && (
+                      <motion.div
+                        initial={{ opacity: 0, height: 0 }}
+                        animate={{ opacity: 1, height: 'auto' }}
+                        exit={{ opacity: 0, height: 0 }}
+                        className="overflow-hidden space-y-2.5"
+                      >
+                        <div className="flex items-center gap-1 rounded-xl bg-slate-900/90 border border-slate-700/70 p-1">
+                          <button
+                            type="button"
+                            onClick={() => setEmailMode('login')}
+                            className={`flex-1 h-8 rounded-lg text-xs font-semibold transition ${
+                              emailMode === 'login'
+                                ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/40'
+                                : 'text-slate-400 hover:text-slate-200'
+                            }`}
+                          >
+                            লগইন
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEmailMode('signup')}
+                            className={`flex-1 h-8 rounded-lg text-xs font-semibold transition ${
+                              emailMode === 'signup'
+                                ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/40'
+                                : 'text-slate-400 hover:text-slate-200'
+                            }`}
+                          >
+                            নতুন অ্যাকাউন্ট
+                          </button>
+                        </div>
+
+                        <div className="relative">
+                          <Mail className="w-4 h-4 text-emerald-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                          <input
+                            type="email"
+                            value={email}
+                            onChange={(e) => setEmail(e.target.value)}
+                            placeholder="আপনার ইমেইল (example@gmail.com)"
+                            autoComplete="email"
+                            className="w-full h-11 pl-10 pr-3 rounded-xl bg-slate-900/90 border border-emerald-400/45 focus:border-emerald-400 text-sm text-white placeholder:text-slate-400 outline-none transition"
+                          />
+                        </div>
+
+                        <div className="relative">
+                          <Lock className="w-4 h-4 text-cyan-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                          <input
+                            type={showEmailPassword ? 'text' : 'password'}
+                            value={emailPassword}
+                            onChange={(e) => setEmailPassword(e.target.value)}
+                            placeholder="ইমেইল পাসওয়ার্ড (কমপক্ষে ৬ অক্ষর)"
+                            autoComplete={emailMode === 'signup' ? 'new-password' : 'current-password'}
+                            className="w-full h-11 pl-10 pr-11 rounded-xl bg-slate-900/90 border border-cyan-400/45 focus:border-cyan-400 text-sm text-white placeholder:text-slate-400 outline-none transition"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowEmailPassword((v) => !v)}
+                            aria-label={showEmailPassword ? 'পাসওয়ার্ড লুকান' : 'পাসওয়ার্ড দেখুন'}
+                            className="absolute right-1.5 top-1/2 -translate-y-1/2 w-9 h-9 rounded-lg flex items-center justify-center text-slate-300 hover:text-cyan-300 transition"
+                          >
+                            {showEmailPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                          </button>
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={authLoading}
+                          onClick={() => {
+                            persistHint();
+                            setActiveAction('email');
+                            const resolvedPass = emailPassword || password;
+                            void onEmailLogin({
+                              email,
+                              password: resolvedPass,
+                              name,
+                              photoUrl,
+                              mode: emailMode,
+                            });
+                          }}
+                          className="w-full h-12 rounded-2xl bg-gradient-to-r from-emerald-500 via-teal-500 to-cyan-500 text-slate-950 font-bold text-sm shadow-lg shadow-emerald-500/20 active:scale-[0.98] transition disabled:opacity-60"
+                        >
+                          {authLoading && activeAction === 'email'
+                            ? 'প্রবেশ করা হচ্ছে...'
+                            : emailMode === 'signup'
+                            ? 'ইমেইল দিয়ে অ্যাকাউন্ট তৈরি করুন'
+                            : 'ইমেইল দিয়ে লগইন করুন'}
                         </button>
                       </motion.div>
                     )}
                   </AnimatePresence>
 
                   {authError && (
-                    <div className="rounded-xl bg-rose-500/15 border border-rose-500/45 px-3.5 py-2.5 text-xs text-rose-200 space-y-2">
+                    <div className="rounded-xl bg-rose-500/15 border border-rose-500/45 px-3.5 py-2.5 text-xs text-rose-200 space-y-2.5">
                       <p className="leading-relaxed">{authError}</p>
+                      {!showEmailForm && !showNumberForm && (
+                        <button
+                          type="button"
+                          disabled={authLoading}
+                          onClick={() => {
+                            persistHint();
+                            setActiveAction('google');
+                            void onGoogleLogin({ name, password, photoUrl });
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-rose-500/25 hover:bg-rose-500/35 border border-rose-400/50 px-3 py-1.5 text-xs font-bold text-white active:scale-[0.98] transition disabled:opacity-60"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                          <span>আবার চেষ্টা করুন</span>
+                        </button>
+                      )}
                       {unauthorizedDomain && (
                         <div className="rounded-lg bg-slate-950/90 border border-slate-800 p-2.5 space-y-2 text-[11px] text-slate-300">
                           <div className="flex items-center justify-between gap-2">
@@ -494,18 +624,54 @@ export const AuthSuitcaseScreen: React.FC<AuthSuitcaseScreenProps> = ({
                       disabled={authLoading}
                       onClick={() => {
                         persistHint();
-                        onGoogleLogin({ name, password, photoUrl });
+                        setActiveAction('google');
+                        void onGoogleLogin({ name, password, photoUrl });
                       }}
                       className="w-full h-12 rounded-2xl bg-gradient-to-r from-white via-sky-50 to-emerald-50 hover:from-slate-50 hover:to-cyan-50 text-slate-900 font-bold text-sm flex items-center justify-center gap-2.5 shadow-[0_10px_30px_rgba(66,133,244,0.28)] active:scale-[0.98] transition disabled:opacity-60"
                     >
-                      <GoogleMark className="w-5 h-5 shrink-0" />
-                      <span>সাইন ইন উইথ গুগল</span>
+                      {authLoading && activeAction === 'google' ? (
+                        <Loader2 className="w-5 h-5 animate-spin text-emerald-600 shrink-0" />
+                      ) : (
+                        <GoogleMark className="w-5 h-5 shrink-0" />
+                      )}
+                      <span>
+                        {authLoading && activeAction === 'google'
+                          ? 'Google-এ নিয়ে যাওয়া হচ্ছে...'
+                          : 'সাইন ইন উইথ গুগল'}
+                      </span>
                     </button>
+
+                    {onEmailLogin && (
+                      <button
+                        type="button"
+                        disabled={authLoading}
+                        onClick={() => {
+                          setShowEmailForm((v) => {
+                            const next = !v;
+                            if (next && !emailPassword && password) {
+                              setEmailPassword(password);
+                            }
+                            if (next) setShowNumberForm(false);
+                            return next;
+                          });
+                        }}
+                        className="w-full h-12 rounded-2xl bg-gradient-to-r from-emerald-600/20 via-teal-600/20 to-cyan-600/20 border border-emerald-400/45 hover:border-emerald-300/75 text-emerald-100 font-semibold text-sm flex items-center justify-center gap-2.5 shadow-md shadow-emerald-500/10 active:scale-[0.98] transition disabled:opacity-60"
+                      >
+                        <Mail className="w-4 h-4 text-emerald-300 shrink-0" />
+                        <span>{showEmailForm ? 'ইমেইল বক্স লুকান' : 'ইমেইল ও পাসওয়ার্ড দিয়ে লগইন'}</span>
+                      </button>
+                    )}
 
                     <button
                       type="button"
                       disabled={authLoading}
-                      onClick={() => setShowNumberForm((v) => !v)}
+                      onClick={() => {
+                        setShowNumberForm((v) => {
+                          const next = !v;
+                          if (next) setShowEmailForm(false);
+                          return next;
+                        });
+                      }}
                       className="w-full h-12 rounded-2xl bg-gradient-to-r from-blue-600/25 via-indigo-600/25 to-violet-600/25 border border-indigo-400/45 hover:border-cyan-400/70 text-indigo-100 font-semibold text-sm flex items-center justify-center gap-2.5 shadow-md shadow-indigo-500/15 active:scale-[0.98] transition"
                     >
                       <Phone className="w-4 h-4 text-cyan-400 shrink-0" />

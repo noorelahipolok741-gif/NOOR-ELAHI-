@@ -40,12 +40,17 @@ import {
 } from './types';
 import {
   auth,
+  clearGoogleRedirectPending,
+  consumeGoogleRedirectResult,
   db,
   handleFirestoreError,
+  isGoogleRedirectPending,
   OperationType,
   sha256Hex,
+  signInWithEmailSmart,
   signInWithGoogleSmart,
   signOutGoogleSmart,
+  signUpWithEmailSmart,
   testConnection,
 } from './lib/firebase';
 import {
@@ -213,6 +218,10 @@ function AppContent() {
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
   const [appUser, setAppUser] = useState<AppUser | null>(initialCachedUser);
   const [authLoading, setAuthLoading] = useState(false);
+  const [redirectChecking, setRedirectChecking] = useState<boolean>(
+    () => !isCapacitorNative() && isGoogleRedirectPending()
+  );
+  const redirectHandledRef = useRef(false);
   const [authError, setAuthError] = useState('');
   const [unauthorizedDomain, setUnauthorizedDomain] = useState('');
 
@@ -703,19 +712,21 @@ function AppContent() {
         'অ্যাপের Google OAuth / SHA-1 কনফিগারেশন মেলেনি (প্রজেক্ট: noor-elahi-84e9a)। অনুগ্রহ করে Firebase Console-এ সঠিক SHA-1 ও google-services.json সেট করুন, অথবা নাম্বার দিয়ে লগইন করুন।'
       );
     } else if (code === 'auth/popup-closed-by-user') {
-      setAuthError('Google সাইন-ইন পপআপটি বন্ধ হয়ে গেছে। আবার চেষ্টা করুন।');
+      setAuthError('Google সাইন-ইন উইন্ডোটি বন্ধ হয়ে গেছে। আবার চেষ্টা করুন।');
     } else if (code === 'auth/popup-blocked') {
       setAuthError(
-        'ব্রাউজারে পপআপ ব্লক করা আছে। পপআপ অনুমতি (Allow Popups) চালু করে আবার চেষ্টা করুন।'
+        'ব্রাউজারে পপ-আপ ব্লক (auth/popup-blocked) করা আছে। "আবার চেষ্টা করুন" বাটনে ক্লিক করুন অথবা নিচের ইমেইল ও পাসওয়ার্ড দিয়ে লগইন করুন।'
       );
     } else if (
       code === 'auth/web-storage-unsupported' ||
       lowerMsg.includes('missing initial state') ||
+      lowerMsg.includes('unable to process request') ||
       lowerMsg.includes('sessionstorage') ||
-      lowerMsg.includes('web storage')
+      lowerMsg.includes('web storage') ||
+      lowerMsg.includes('storage-partition')
     ) {
       setAuthError(
-        'ব্রাউজার বা অ্যাপে স্টোরেজ (কুকিজ / ইন-অ্যাপ ব্রাউজার) সীমাবদ্ধ রয়েছে। অনুগ্রহ করে মূল ব্রাউজারে (Chrome) খুলুন অথবা নাম্বার দিয়ে লগইন করুন।'
+        'ব্রাউজারের স্টোরেজ বা সেশন স্টেট সীমাবদ্ধ থাকার কারণে Google লগইন সম্পন্ন হয়নি। অনুগ্রহ করে আবার চেষ্টা করুন, সাধারণ ব্রাউজার (Chrome) ব্যবহার করুন অথবা ইমেইল ও পাসওয়ার্ড দিয়ে লগইন করুন।'
       );
     } else if (
       code === 'auth/redirect-cancelled-by-user' ||
@@ -723,11 +734,25 @@ function AppContent() {
       lowerMsg.includes('redirect')
     ) {
       setAuthError(
-        'লগইন স্টেটজনিত সমস্যা হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন অথবা নাম্বার দিয়ে লগইন করুন।'
+        'Google রিডাইরেক্ট লগইন স্টেট সম্পন্ন হয়নি। অনুগ্রহ করে "আবার চেষ্টা করুন" বাটনে ক্লিক করুন অথবা ইমেইল ও পাসওয়ার্ড দিয়ে লগইন করুন।'
       );
     } else if (code === 'auth/operation-not-supported-in-this-environment') {
       setAuthError(
-        'এই পরিবেশে পপআপ লগইন সমর্থিত নয়। অনুগ্রহ করে মূল ব্রাউজারে খুলুন অথবা নাম্বার দিয়ে লগইন করুন।'
+        'এই পরিবেশে Google রিডাইরেক্ট লগইন সমর্থিত নয়। অনুগ্রহ করে মূল ব্রাউজারে (Chrome) খুলুন অথবা ইমেইল ও পাসওয়ার্ড দিয়ে লগইন করুন।'
+      );
+    } else if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
+      setAuthError('ইমেইল বা পাসওয়ার্ড সঠিক নয়। সঠিক তথ্য দিয়ে আবার চেষ্টা করুন।');
+    } else if (code === 'auth/email-already-in-use') {
+      setAuthError('এই ইমেইল দিয়ে আগেই একটি অ্যাকাউন্ট খোলা হয়েছে। অনুগ্রহ করে লগইন মোডে প্রবেশ করুন।');
+    } else if (code === 'auth/weak-password') {
+      setAuthError('পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।');
+    } else if (code === 'auth/invalid-email') {
+      setAuthError('সঠিক ইমেইল ঠিকানা লিখুন।');
+    } else if (code === 'auth/too-many-requests') {
+      setAuthError('অনেকবার ভুল চেষ্টা করা হয়েছে। কিছুক্ষণ পর আবার চেষ্টা করুন।');
+    } else if (code === 'auth/operation-not-allowed') {
+      setAuthError(
+        'Firebase Console-এ Email/Password লগইন চালু করা নেই (Authentication → Sign-in method → Email/Password চালু করুন)।'
       );
     } else if (code === 'auth/network-request-failed') {
       setAuthError('ইন্টারনেট সংযোগে সমস্যা। নেটওয়ার্ক পরীক্ষা করে আবার চেষ্টা করুন।');
@@ -740,13 +765,79 @@ function AppContent() {
     } else {
       setAuthError(
         rawMsg
-          ? `Google লগইন ব্যর্থ হয়েছে: ${rawMsg}`
-          : 'Google দিয়ে লগইন করা যায়নি। আবার চেষ্টা করুন।'
+          ? `লগইন ব্যর্থ হয়েছে: ${rawMsg}`
+          : 'লগইন করা যায়নি। আবার চেষ্টা করুন অথবা ইমেইল ও পাসওয়ার্ড দিয়ে লগইন করুন।'
       );
     }
   }, []);
 
-  // Listen to Firebase Auth state cleanly (native ID-token on Capacitor Android, popup on Web)
+  // Handle Google signInWithRedirect result on Web/PWA startup
+  useEffect(() => {
+    if (isCapacitorNative()) return;
+
+    const handlePageShow = (event: PageTransitionEvent) => {
+      if (event.persisted && !auth.currentUser) {
+        clearGoogleRedirectPending();
+        setAuthLoading(false);
+        setRedirectChecking(false);
+      }
+    };
+    window.addEventListener('pageshow', handlePageShow);
+
+    if (!redirectHandledRef.current) {
+      redirectHandledRef.current = true;
+      const hadPending = isGoogleRedirectPending();
+      if (hadPending) {
+        setRedirectChecking(true);
+        setAuthLoading(true);
+      }
+
+      let cancelled = false;
+      const safetyTimer = window.setTimeout(() => {
+        if (!cancelled) {
+          clearGoogleRedirectPending();
+          setRedirectChecking(false);
+          setAuthLoading(false);
+          setAuthReady(true);
+        }
+      }, 12000);
+
+      consumeGoogleRedirectResult()
+        .then((cred) => {
+          if (cancelled) return;
+          clearGoogleRedirectPending();
+          if (cred?.user) {
+            setAuthError('');
+            setUnauthorizedDomain('');
+          }
+        })
+        .catch((err) => {
+          if (cancelled) return;
+          clearGoogleRedirectPending();
+          applyGoogleAuthError(err);
+        })
+        .finally(() => {
+          window.clearTimeout(safetyTimer);
+          if (!cancelled) {
+            setRedirectChecking(false);
+            setAuthLoading(false);
+            setAuthReady(true);
+          }
+        });
+
+      return () => {
+        cancelled = true;
+        window.clearTimeout(safetyTimer);
+        window.removeEventListener('pageshow', handlePageShow);
+      };
+    }
+
+    return () => {
+      window.removeEventListener('pageshow', handlePageShow);
+    };
+  }, [applyGoogleAuthError]);
+
+  // Listen to Firebase Auth state cleanly (native ID-token on Capacitor Android, redirect/email on Web/PWA)
   useEffect(() => {
 
     const unsub = onAuthStateChanged(auth, async (fbUser) => {
@@ -1220,6 +1311,7 @@ function AppContent() {
     setAuthError('');
     setUnauthorizedDomain('');
     setAuthLoading(true);
+    let webRedirectStarted = false;
     try {
       try {
         localStorage.setItem('noor_elahi_pending_google_prefill', JSON.stringify(prefill));
@@ -1227,6 +1319,64 @@ function AppContent() {
         // Non-fatal if localStorage is restricted; auth can still proceed
       }
       await signInWithGoogleSmart();
+      if (!isCapacitorNative()) {
+        webRedirectStarted = true;
+        // Safety fallback in case a browser silently cancels redirect navigation
+        window.setTimeout(() => {
+          if (!auth.currentUser) {
+            clearGoogleRedirectPending();
+            setAuthLoading(false);
+          }
+        }, 8000);
+      }
+    } catch (err) {
+      clearGoogleRedirectPending();
+      applyGoogleAuthError(err);
+    } finally {
+      if (!webRedirectStarted) {
+        setAuthLoading(false);
+      }
+    }
+  };
+
+  const handleEmailLogin = async (payload: {
+    email: string;
+    password: string;
+    name: string;
+    photoUrl: string;
+    mode: 'login' | 'signup';
+  }) => {
+    setAuthError('');
+    setUnauthorizedDomain('');
+    const cleanEmail = payload.email.trim();
+    const cleanPass = payload.password;
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      setAuthError('অনুগ্রহ করে একটি সঠিক ইমেইল ঠিকানা লিখুন।');
+      return;
+    }
+    if (!cleanPass || cleanPass.length < 6) {
+      setAuthError('পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।');
+      return;
+    }
+    setAuthLoading(true);
+    try {
+      try {
+        localStorage.setItem(
+          'noor_elahi_pending_google_prefill',
+          JSON.stringify({
+            name: payload.name.trim(),
+            password: payload.password,
+            photoUrl: payload.photoUrl,
+          })
+        );
+      } catch {
+        // Non-fatal if localStorage is restricted
+      }
+      if (payload.mode === 'signup') {
+        await signUpWithEmailSmart(cleanEmail, cleanPass);
+      } else {
+        await signInWithEmailSmart(cleanEmail, cleanPass);
+      }
     } catch (err) {
       applyGoogleAuthError(err);
     } finally {
@@ -1974,10 +2124,16 @@ function AppContent() {
     }
   };
 
-  if (!authReady) {
+  if (!authReady || (redirectChecking && !appUser)) {
     return (
-      <div className="h-[100dvh] w-full bg-[#020617] flex items-center justify-center">
+      <div className="h-[100dvh] w-full bg-[#020617] flex flex-col items-center justify-center gap-3 px-6 text-center">
         <div className="w-10 h-10 rounded-full border-2 border-emerald-500 border-t-transparent animate-spin" />
+        <p className="text-sm font-semibold text-slate-100">
+          {redirectChecking ? 'Google লগইন যাচাই করা হচ্ছে...' : 'লোড হচ্ছে...'}
+        </p>
+        {redirectChecking && (
+          <p className="text-xs text-slate-400">অনুগ্রহ করে কিছুক্ষণ অপেক্ষা করুন</p>
+        )}
       </div>
     );
   }
@@ -1995,6 +2151,7 @@ function AppContent() {
       {!appUser ? (
         <AuthSuitcaseScreen
           onGoogleLogin={handleGoogleLogin}
+          onEmailLogin={handleEmailLogin}
           onNumberLogin={handleNumberLogin}
           onOpenReportModal={() => pushNav((p) => ({ ...p, reportModalOpen: true }))}
           authLoading={authLoading}

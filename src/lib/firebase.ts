@@ -4,12 +4,15 @@ import {
   browserLocalPersistence,
   browserPopupRedirectResolver,
   browserSessionPersistence,
+  createUserWithEmailAndPassword,
   getAuth,
+  getRedirectResult,
   GoogleAuthProvider,
   indexedDBLocalPersistence,
   initializeAuth,
   signInWithCredential,
-  signInWithPopup,
+  signInWithEmailAndPassword,
+  signInWithRedirect,
   signOut,
   UserCredential,
 } from 'firebase/auth';
@@ -94,13 +97,41 @@ async function ensureNativeSocialLoginInitialized(): Promise<void> {
   socialLoginInitialized = true;
 }
 
+const GOOGLE_REDIRECT_PENDING_KEY = 'noor_elahi_google_redirect_pending_v1';
+
+export function markGoogleRedirectPending(): void {
+  try {
+    window.sessionStorage.setItem(GOOGLE_REDIRECT_PENDING_KEY, '1');
+  } catch {
+    // Non-fatal if sessionStorage is restricted in strict/incognito browsers
+  }
+}
+
+export function isGoogleRedirectPending(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.sessionStorage.getItem(GOOGLE_REDIRECT_PENDING_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function clearGoogleRedirectPending(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.removeItem(GOOGLE_REDIRECT_PENDING_KEY);
+  } catch {
+    // Ignore storage restriction
+  }
+}
+
 /**
  * Signs in with Google reliably across both Capacitor Native (Android/iOS) and Web/PWA:
  * - On Capacitor Native: Uses native Credential Manager / Google Sign-In to fetch an ID token
- *   and authenticates with Firebase via signInWithCredential (never touches WebView sessionStorage or redirects).
- * - On Web / Mobile Browser: Uses signInWithPopup cleanly (never signInWithRedirect).
+ *   and authenticates with Firebase via signInWithCredential.
+ * - On Web / PWA: Uses signInWithRedirect so browser popup blockers (auth/popup-blocked) never interrupt login.
  */
-export async function signInWithGoogleSmart(): Promise<UserCredential> {
+export async function signInWithGoogleSmart(): Promise<UserCredential | void> {
   if (Capacitor.isNativePlatform()) {
     await ensureNativeSocialLoginInitialized();
     // Clear any cached Credential Manager selection so Android shows the full chooser with ALL Gmail accounts
@@ -123,7 +154,32 @@ export async function signInWithGoogleSmart(): Promise<UserCredential> {
     return await signInWithCredential(auth, credential);
   }
 
-  return await signInWithPopup(auth, googleProvider);
+  markGoogleRedirectPending();
+  await signInWithRedirect(auth, googleProvider, browserPopupRedirectResolver);
+}
+
+/**
+ * Resolves a pending Google redirect result on Web/PWA app startup.
+ */
+export async function consumeGoogleRedirectResult(): Promise<UserCredential | null> {
+  if (Capacitor.isNativePlatform()) {
+    return null;
+  }
+  return await getRedirectResult(auth, browserPopupRedirectResolver);
+}
+
+export async function signInWithEmailSmart(
+  email: string,
+  password: string
+): Promise<UserCredential> {
+  return await signInWithEmailAndPassword(auth, email.trim(), password);
+}
+
+export async function signUpWithEmailSmart(
+  email: string,
+  password: string
+): Promise<UserCredential> {
+  return await createUserWithEmailAndPassword(auth, email.trim(), password);
 }
 
 export async function signOutGoogleSmart(): Promise<void> {

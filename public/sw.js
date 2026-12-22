@@ -28,6 +28,7 @@ const BYPASS_ORIGINS = [
   'www.google-analytics.com',
   'www.gstatic.com',
   'noor-elahi-84e9a.firebaseapp.com',
+  'noor-elahi-84e9a.web.app',
 ];
 
 function extractAssetsFromHtml(htmlText, baseUrl) {
