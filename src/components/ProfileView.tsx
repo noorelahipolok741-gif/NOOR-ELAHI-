@@ -6,6 +6,7 @@ import {
   FolderLock,
   Inbox,
   Lock,
+  LogIn,
   LogOut,
   Mail,
   MessageSquareWarning,
@@ -26,6 +27,7 @@ interface ProfileViewProps {
   onOpenFileVault: () => void;
   onOpenAdminInbox: () => void;
   onOpenReportModal: () => void;
+  onOpenLogin?: () => void;
   onLogout: () => void;
 }
 
@@ -71,8 +73,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   onOpenFileVault,
   onOpenAdminInbox,
   onOpenReportModal,
+  onOpenLogin,
   onLogout,
 }) => {
+  const isGuest = user.authMode === 'guest';
   const [editing, setEditing] = useState(false);
   const [nameInput, setNameInput] = useState(user.name);
   const [photoInput, setPhotoInput] = useState(user.photoUrl);
@@ -161,16 +165,22 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             {user.name}
           </h2>
           <div className="inline-flex items-center gap-2 rounded-2xl bg-[#070b18] border border-slate-800 px-3.5 py-2 text-xs text-slate-200 max-w-full">
-            {user.email ? (
+            {isGuest ? (
+              <User className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            ) : user.email ? (
               <Mail className="w-3.5 h-3.5 text-pink-400 shrink-0" />
             ) : (
               <Phone className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
             )}
-            <span className="truncate">{user.email || user.phone}</span>
+            <span className="truncate">
+              {isGuest
+                ? 'লগইন ছাড়াই চালু · ডাটাবেজ সংযুক্ত'
+                : user.email || user.phone}
+            </span>
           </div>
         </div>
 
-        {/* Side-by-Side Edit & Sign Out Buttons */}
+        {/* Side-by-Side Edit & Sign In / Sign Out Buttons */}
         <div className="grid grid-cols-2 gap-3 w-full pt-1">
           <button
             type="button"
@@ -186,14 +196,25 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             <span>{editing ? 'বাতিল করুন' : 'প্রোফাইল এডিট'}</span>
           </button>
 
-          <button
-            type="button"
-            onClick={onLogout}
-            className="h-11 rounded-2xl bg-[#241322] hover:bg-[#2f162c] border border-rose-500/35 text-xs sm:text-sm font-semibold text-rose-300 flex items-center justify-center gap-2 transition"
-          >
-            <LogOut className="w-4 h-4" />
-            <span>সাইন আউট</span>
-          </button>
+          {isGuest ? (
+            <button
+              type="button"
+              onClick={onOpenLogin}
+              className="h-11 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/40 text-xs sm:text-sm font-semibold text-emerald-200 flex items-center justify-center gap-2 transition"
+            >
+              <LogIn className="w-4 h-4 text-emerald-300" />
+              <span>লগইন করুন</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onLogout}
+              className="h-11 rounded-2xl bg-[#241322] hover:bg-[#2f162c] border border-rose-500/35 text-xs sm:text-sm font-semibold text-rose-300 flex items-center justify-center gap-2 transition"
+            >
+              <LogOut className="w-4 h-4" />
+              <span>সাইন আউট</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -211,27 +232,42 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               <span className="text-sm font-semibold text-white">{user.name}</span>
             </div>
 
-            <div className="flex items-center justify-between rounded-2xl bg-[#070b18] border border-slate-800/80 px-4 py-3">
-              <div className="flex items-center gap-2.5 text-slate-400 text-xs">
-                {user.email ? (
-                  <Mail className="w-4 h-4 text-cyan-400" />
-                ) : (
-                  <Phone className="w-4 h-4 text-cyan-400" />
-                )}
-                <span>{user.email ? 'জিমেইল' : 'মোবাইল নাম্বার'}</span>
-              </div>
-              <span className="text-sm font-semibold text-white truncate max-w-[60%]">
-                {user.email || user.phone}
-              </span>
-            </div>
+            {!isGuest && (
+              <>
+                <div className="flex items-center justify-between rounded-2xl bg-[#070b18] border border-slate-800/80 px-4 py-3">
+                  <div className="flex items-center gap-2.5 text-slate-400 text-xs">
+                    {user.email ? (
+                      <Mail className="w-4 h-4 text-cyan-400" />
+                    ) : (
+                      <Phone className="w-4 h-4 text-cyan-400" />
+                    )}
+                    <span>{user.email ? 'জিমেইল' : 'মোবাইল নাম্বার'}</span>
+                  </div>
+                  <span className="text-sm font-semibold text-white truncate max-w-[60%]">
+                    {user.email || user.phone}
+                  </span>
+                </div>
 
-            <div className="flex items-center justify-between rounded-2xl bg-[#070b18] border border-slate-800/80 px-4 py-3">
-              <div className="flex items-center gap-2.5 text-slate-400 text-xs">
-                <Lock className="w-4 h-4 text-indigo-400" />
-                <span>পাসওয়ার্ড</span>
+                <div className="flex items-center justify-between rounded-2xl bg-[#070b18] border border-slate-800/80 px-4 py-3">
+                  <div className="flex items-center gap-2.5 text-slate-400 text-xs">
+                    <Lock className="w-4 h-4 text-indigo-400" />
+                    <span>পাসওয়ার্ড</span>
+                  </div>
+                  <span className="text-sm font-mono-num text-slate-300">••••••••</span>
+                </div>
+              </>
+            )}
+
+            {isGuest && (
+              <div className="rounded-2xl bg-emerald-500/8 border border-emerald-500/25 px-4 py-3 text-xs text-slate-300 leading-relaxed space-y-2">
+                <p>
+                  কোনো লগইন ছাড়াই সব বিষয়, ক্লাস ও নোটিফিকেশন সরাসরি ডাটাবেজ থেকে লোড হচ্ছে। আপনার অগ্রগতি ও ডাউনলোড এই ডিভাইসে সংরক্ষিত থাকে।
+                </p>
+                <p className="text-emerald-300/90 font-medium">
+                  অ্যাডমিন ফাইল ভল্ট এডিট বা ক্লাউড সিঙ্কের জন্য প্রয়োজনে উপরের “লগইন করুন” বাটন ব্যবহার করতে পারবেন।
+                </p>
               </div>
-              <span className="text-sm font-mono-num text-slate-300">••••••••</span>
-            </div>
+            )}
           </div>
         ) : (
           <form onSubmit={handleSave} className="space-y-3">
@@ -245,19 +281,21 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               />
             </div>
 
-            <div className="space-y-1">
-              <label className="text-xs text-slate-400">
-                নতুন পাসওয়ার্ড (পরিবর্তন করতে চাইলে)
-              </label>
-              <input
-                type="password"
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="নতুন পাসওয়ার্ড লিখুন"
-                className="w-full h-11 px-3.5 rounded-xl bg-[#070b18] border border-slate-800 focus:border-emerald-500 text-sm text-white outline-none"
-              />
-              <p className="text-[11px] text-amber-300/90">পাসওয়ার্ডটি গোপন রাখুন</p>
-            </div>
+            {!isGuest && (
+              <div className="space-y-1">
+                <label className="text-xs text-slate-400">
+                  নতুন পাসওয়ার্ড (পরিবর্তন করতে চাইলে)
+                </label>
+                <input
+                  type="password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="নতুন পাসওয়ার্ড লিখুন"
+                  className="w-full h-11 px-3.5 rounded-xl bg-[#070b18] border border-slate-800 focus:border-emerald-500 text-sm text-white outline-none"
+                />
+                <p className="text-[11px] text-amber-300/90">পাসওয়ার্ডটি গোপন রাখুন</p>
+              </div>
+            )}
 
             <button
               type="submit"

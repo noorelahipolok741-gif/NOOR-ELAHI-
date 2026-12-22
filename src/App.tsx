@@ -161,6 +161,29 @@ const CACHE_NOTIFS_KEY = 'noor_elahi_cache_notifs_v1';
 const CACHE_PROGRESS_KEY = 'noor_elahi_cache_progress_v1';
 const CACHE_DOWNLOADS_KEY = 'noor_elahi_cache_downloads_v1';
 const CACHE_VAULT_HASH_KEY = 'noor_elahi_cache_vault_hash_v1';
+const CACHE_GUEST_PROFILE_KEY = 'noor_elahi_guest_profile_v1';
+
+const DEFAULT_GUEST_USER: AppUser = {
+  uid: 'guest-local',
+  authMode: 'guest',
+  name: 'শিক্ষার্থী',
+  email: '',
+  phone: '',
+  photoUrl: '',
+  role: 'student',
+};
+
+function readGuestUser(): AppUser {
+  const saved = readLocalCache<{ name?: string; photoUrl?: string } | null>(
+    CACHE_GUEST_PROFILE_KEY,
+    null
+  );
+  return {
+    ...DEFAULT_GUEST_USER,
+    name: saved?.name?.trim() || DEFAULT_GUEST_USER.name,
+    photoUrl: saved?.photoUrl || '',
+  };
+}
 
 interface CachedVaultHash {
   uid: string;
@@ -214,9 +237,12 @@ function AppContent() {
     () => readLocalCache<AppUser | null>(CACHE_USER_KEY, null),
     []
   );
-  const [authReady, setAuthReady] = useState<boolean>(() => Boolean(initialCachedUser));
+  const [authReady, setAuthReady] = useState<boolean>(true);
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
-  const [appUser, setAppUser] = useState<AppUser | null>(initialCachedUser);
+  const [appUser, setAppUser] = useState<AppUser>(
+    () => initialCachedUser || readGuestUser()
+  );
+  const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authLoading, setAuthLoading] = useState(false);
   const [redirectChecking, setRedirectChecking] = useState<boolean>(
     () => !isCapacitorNative() && isGoogleRedirectPending()
@@ -534,8 +560,8 @@ function AppContent() {
 
       if (!explicitLogout) {
         const backedUpUser = await loadAppStateBackup<AppUser>(CACHE_USER_KEY);
-        if (active && backedUpUser) {
-          setAppUser((curr) => curr || backedUpUser);
+        if (active && backedUpUser && backedUpUser.authMode !== 'guest') {
+          setAppUser((curr) => (curr && curr.authMode !== 'guest' ? curr : backedUpUser));
           writeLocalCache(CACHE_USER_KEY, backedUpUser);
           setAuthReady(true);
         }
@@ -862,7 +888,8 @@ function AppContent() {
           role: isAdmin ? 'admin' : sameCached?.role || 'student',
         };
 
-        setAppUser((curr) => curr || fallbackUser);
+        setAppUser((curr) => (curr && curr.authMode === 'google' && curr.uid === fbUser.uid ? curr : fallbackUser));
+        setAuthModalOpen(false);
         setAuthReady(true);
 
         // Automatically request persistent storage permission on first login/launch
@@ -998,11 +1025,11 @@ function AppContent() {
         }
         setAppUser((curr) => {
           if (curr?.authMode === 'number') return curr;
-          if (!navigator.onLine && !explicitLogout && curr) return curr;
+          if (!navigator.onLine && !explicitLogout && curr && curr.authMode === 'google') return curr;
           if (!navigator.onLine && !explicitLogout) {
-            return readLocalCache<AppUser | null>(CACHE_USER_KEY, null);
+            return readLocalCache<AppUser | null>(CACHE_USER_KEY, null) || readGuestUser();
           }
-          return null;
+          return readGuestUser();
         });
       }
       setAuthReady(true);
@@ -1011,91 +1038,36 @@ function AppContent() {
     return () => unsub();
   }, []);
 
-  // Firestore Real-time Listeners for Google Users & Live Catalog Refresh for Number Users
+  // Always-on Public Firestore Real-time Listeners (works with NO login required!)
   useEffect(() => {
-    if (!appUser) return;
-
-    if (appUser.authMode === 'number') {
-      const fetchCatalog = () => {
-        fetch(apiUrl('/api/catalog'), { cache: 'no-store' })
-          .then((r) => (r.ok ? r.json() : null))
-          .then((data: { subjects?: Record<string, SubjectDoc>; notifications?: AppNotification[] } | null) => {
-            if (!data) return;
-            if (data.subjects) {
-              setSubjects(data.subjects);
-              writeLocalCache(CACHE_SUBJECTS_KEY, data.subjects);
-            }
-            if (data.notifications) {
-              const activeNotifs = serializeNotificationsForCache(data.notifications);
-              setNotifications(activeNotifs);
-              writeLocalCache(CACHE_NOTIFS_KEY, activeNotifs);
-            }
-          })
-          .catch(() => {});
-      };
-
-      fetchCatalog();
-
-      const onVisibility = () => {
-        if (document.visibilityState === 'visible' && navigator.onLine) {
-          fetchCatalog();
-        }
-      };
-      const onOnline = () => fetchCatalog();
-      const pollId = window.setInterval(() => {
-        if (document.visibilityState === 'visible' && navigator.onLine) {
-          fetchCatalog();
-        }
-      }, 45_000);
-      document.addEventListener('visibilitychange', onVisibility);
-      window.addEventListener('online', onOnline);
-
-      if (appUser.bearerToken) {
-        fetch(apiUrl('/api/number-user/state'), {
-          cache: 'no-store',
-          headers: { Authorization: `Bearer ${appUser.bearerToken}` },
-        })
-          .then((r) => (r.ok ? r.json() : null))
-          .then((data: { progress?: Record<string, WatchProgress>; downloads?: Record<string, DownloadRecord> } | null) => {
-            if (!data) return;
-            if (data.progress) {
-              setProgressMap(data.progress);
-              writeLocalCache(CACHE_PROGRESS_KEY, data.progress);
-            }
-            if (data.downloads) {
-              setDownloadsMap((prev) => {
-                const next: Record<string, DownloadRecord> = {};
-                for (const [id, existing] of Object.entries(prev)) {
-                  const hasOffline = Boolean(
-                    existing.hasLocalVideo ||
-                      existing.localVideoUri ||
-                      existing.hasLocalPdf ||
-                      existing.localPdfUri
-                  );
-                  if (!hasOffline) continue;
-                  const cloud = data.downloads?.[id];
-                  next[id] = cloud ? { ...cloud, ...existing } : existing;
-                }
-                writeLocalCache(CACHE_DOWNLOADS_KEY, next);
-                return next;
-              });
-            }
-          })
-          .catch(() => {});
-      }
-
-      return () => {
-        clearInterval(pollId);
-        document.removeEventListener('visibilitychange', onVisibility);
-        window.removeEventListener('online', onOnline);
-      };
-    }
-
-    if (!firebaseUser) return;
-
     const unsubs: Array<() => void> = [];
 
-    // 1. Subjects
+    const fallbackFetchPublicCatalog = () => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      fetch(apiUrl('/api/catalog'), { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data: { subjects?: Record<string, SubjectDoc>; notifications?: AppNotification[] } | null) => {
+          if (!data) return;
+          if (data.subjects && Object.keys(data.subjects).length > 0) {
+            setSubjects((curr) => {
+              if (Object.keys(curr).length > 0) return curr;
+              writeLocalCache(CACHE_SUBJECTS_KEY, data.subjects);
+              return data.subjects || curr;
+            });
+          }
+          if (data.notifications && data.notifications.length > 0) {
+            const activeNotifs = serializeNotificationsForCache(data.notifications);
+            setNotifications((curr) => {
+              if (curr.length > 0) return curr;
+              writeLocalCache(CACHE_NOTIFS_KEY, activeNotifs);
+              return activeNotifs;
+            });
+          }
+        })
+        .catch(() => {});
+    };
+
+    // 1. Public Published Subjects
     const qSubjects = query(collection(db, 'subjects'), where('isPublished', '==', true));
     unsubs.push(
       onSnapshot(
@@ -1108,9 +1080,17 @@ function AppContent() {
           setSubjects(map);
           writeLocalCache(CACHE_SUBJECTS_KEY, map);
 
-          // Mirror live Firestore catalog to server store for cross-device Number-login users
-          if (appUser.role === 'admin' && !snap.metadata.fromCache && navigator.onLine && Object.keys(map).length > 0) {
-            firebaseUser
+          const activeFbUser = firebaseUser || auth.currentUser;
+          const currentUser = appUserRef.current;
+          if (
+            currentUser?.authMode === 'google' &&
+            currentUser.role === 'admin' &&
+            activeFbUser &&
+            !snap.metadata.fromCache &&
+            navigator.onLine &&
+            Object.keys(map).length > 0
+          ) {
+            activeFbUser
               .getIdToken()
               .then((idToken) =>
                 fetch(apiUrl('/api/catalog/sync'), {
@@ -1125,11 +1105,13 @@ function AppContent() {
               .catch(() => {});
           }
         },
-        (err) => handleListenerErrorSafe(err, OperationType.LIST, 'subjects')
+        () => {
+          fallbackFetchPublicCatalog();
+        }
       )
     );
 
-    // 2. Notifications (strictly active within 24 hours; admin automatically deletes expired docs)
+    // 2. Public Active Notifications (strictly active within 24 hours; admin deletes expired docs)
     const qNotifs = query(
       collection(db, 'notifications'),
       where('isActive', '==', true)
@@ -1156,12 +1138,19 @@ function AppContent() {
           setNotifications(activeList);
           writeLocalCache(CACHE_NOTIFS_KEY, activeList);
 
-          if (appUser.role === 'admin' && navigator.onLine) {
+          const activeFbUser = firebaseUser || auth.currentUser;
+          const currentUser = appUserRef.current;
+          if (
+            currentUser?.authMode === 'google' &&
+            currentUser.role === 'admin' &&
+            activeFbUser &&
+            navigator.onLine
+          ) {
             for (const expId of expiredIds) {
               deleteDoc(doc(db, 'notifications', expId)).catch(() => {});
             }
             if (!snap.metadata.fromCache) {
-              firebaseUser
+              activeFbUser
                 .getIdToken()
                 .then((idToken) =>
                   fetch(apiUrl('/api/catalog/sync'), {
@@ -1177,9 +1166,60 @@ function AppContent() {
             }
           }
         },
-        (err) => handleListenerErrorSafe(err, OperationType.LIST, 'notifications')
+        () => {
+          fallbackFetchPublicCatalog();
+        }
       )
     );
+
+    return () => {
+      for (const u of unsubs) u();
+    };
+  }, [firebaseUser]);
+
+  // Authenticated User-Private Listeners (Google/Email Firestore & Number-user API state)
+  useEffect(() => {
+    if (!appUser || appUser.authMode === 'guest') return;
+
+    if (appUser.authMode === 'number') {
+      if (!appUser.bearerToken) return;
+      fetch(apiUrl('/api/number-user/state'), {
+        cache: 'no-store',
+        headers: { Authorization: `Bearer ${appUser.bearerToken}` },
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data: { progress?: Record<string, WatchProgress>; downloads?: Record<string, DownloadRecord> } | null) => {
+          if (!data) return;
+          if (data.progress) {
+            setProgressMap(data.progress);
+            writeLocalCache(CACHE_PROGRESS_KEY, data.progress);
+          }
+          if (data.downloads) {
+            setDownloadsMap((prev) => {
+              const next: Record<string, DownloadRecord> = {};
+              for (const [id, existing] of Object.entries(prev)) {
+                const hasOffline = Boolean(
+                  existing.hasLocalVideo ||
+                    existing.localVideoUri ||
+                    existing.hasLocalPdf ||
+                    existing.localPdfUri
+                );
+                if (!hasOffline) continue;
+                const cloud = data.downloads?.[id];
+                next[id] = cloud ? { ...cloud, ...existing } : existing;
+              }
+              writeLocalCache(CACHE_DOWNLOADS_KEY, next);
+              return next;
+            });
+          }
+        })
+        .catch(() => {});
+      return;
+    }
+
+    if (!firebaseUser) return;
+
+    const unsubs: Array<() => void> = [];
 
     // 3. Watch Progress
     const progPath = `users/${firebaseUser.uid}/progress`;
@@ -1377,6 +1417,7 @@ function AppContent() {
       } else {
         await signInWithEmailSmart(cleanEmail, cleanPass);
       }
+      setAuthModalOpen(false);
     } catch (err) {
       applyGoogleAuthError(err);
     } finally {
@@ -1431,6 +1472,7 @@ function AppContent() {
       };
       setAppUser(nextNumUser);
       writeLocalCache(CACHE_USER_KEY, nextNumUser);
+      setAuthModalOpen(false);
     } catch {
       setAuthError('নেটওয়ার্ক সমস্যা। ইন্টারনেট সংযোগ পরীক্ষা করুন।');
     } finally {
@@ -1445,7 +1487,8 @@ function AppContent() {
     } catch {
       // Ignore signOut network errors
     } finally {
-      setAppUser(null);
+      setAppUser(readGuestUser());
+      setAuthModalOpen(false);
       historySeqRef.current = 0;
       navRef.current = ROOT_NAV;
       setNav(ROOT_NAV);
@@ -1547,6 +1590,15 @@ function AppContent() {
         if (next) writeLocalCache(CACHE_USER_KEY, next);
         return next;
       });
+    } else if (appUser.authMode === 'guest') {
+      const safeName = payload.name.trim().slice(0, 100) || DEFAULT_GUEST_USER.name;
+      const safePhoto = payload.photoUrl.length <= 65000 ? payload.photoUrl : '';
+      writeLocalCache(CACHE_GUEST_PROFILE_KEY, { name: safeName, photoUrl: safePhoto });
+      setAppUser((prev) => ({
+        ...prev,
+        name: safeName,
+        photoUrl: safePhoto,
+      }));
     } else if (appUser.authMode === 'number' && appUser.bearerToken) {
       const res = await fetch(apiUrl('/api/number-auth/update'), {
         method: 'POST',
@@ -2099,8 +2151,9 @@ function AppContent() {
           null
         );
         const senderLabel =
-          [hint?.name?.trim(), hint?.phone?.trim()].filter(Boolean).join(' · ') ||
-          'লগইন স্ক্রিন শিক্ষার্থী';
+          [appUser?.name !== DEFAULT_GUEST_USER.name ? appUser?.name?.trim() : '', hint?.name?.trim(), hint?.phone?.trim()]
+            .filter(Boolean)
+            .join(' · ') || 'শিক্ষার্থী';
         const res = await fetch(apiUrl('/api/inbox/guest-report'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -2124,7 +2177,7 @@ function AppContent() {
     }
   };
 
-  if (!authReady || (redirectChecking && !appUser)) {
+  if (!authReady || redirectChecking) {
     return (
       <div className="h-[100dvh] w-full bg-[#020617] flex flex-col items-center justify-center gap-3 px-6 text-center">
         <div className="w-10 h-10 rounded-full border-2 border-emerald-500 border-t-transparent animate-spin" />
@@ -2148,12 +2201,13 @@ function AppContent() {
         </div>
       )}
 
-      {!appUser ? (
+      {authModalOpen ? (
         <AuthSuitcaseScreen
           onGoogleLogin={handleGoogleLogin}
           onEmailLogin={handleEmailLogin}
           onNumberLogin={handleNumberLogin}
           onOpenReportModal={() => pushNav((p) => ({ ...p, reportModalOpen: true }))}
+          onClose={() => setAuthModalOpen(false)}
           authLoading={authLoading}
           authError={authError}
           unauthorizedDomain={unauthorizedDomain}
@@ -2367,6 +2421,11 @@ function AppContent() {
                   }
                   onOpenAdminInbox={() => pushNav((p) => ({ ...p, inboxOpen: true }))}
                   onOpenReportModal={() => pushNav((p) => ({ ...p, reportModalOpen: true }))}
+                  onOpenLogin={() => {
+                    setAuthError('');
+                    setUnauthorizedDomain('');
+                    setAuthModalOpen(true);
+                  }}
                   onLogout={handleLogout}
                 />
               )}

@@ -150,8 +150,8 @@ service cloud.firestore {
     }
 
     match /subjects/{subjectId} {
-      allow get: if isValidId(subjectId) && isVerifiedUser();
-      allow list: if isVerifiedUser() && existing().isPublished == true;
+      allow get: if isValidId(subjectId) && (existing().isPublished == true || isAdmin());
+      allow list: if existing().isPublished == true || isAdmin();
       allow create: if isValidId(subjectId) && isAdmin() && isValidSubject(incoming()) && incoming().id == subjectId;
       allow update: if isValidId(subjectId) && isAdmin() && isValidSubject(incoming())
         && incoming().id == existing().id
@@ -199,8 +199,8 @@ service cloud.firestore {
     }
 
     match /notifications/{notifId} {
-      allow get: if isValidId(notifId) && isVerifiedUser();
-      allow list: if isVerifiedUser() && existing().isActive == true;
+      allow get: if isValidId(notifId) && (existing().isActive == true || isAdmin());
+      allow list: if existing().isActive == true || isAdmin();
       allow create: if isValidId(notifId) && isAdmin() && isValidNotification(incoming(), notifId);
       allow update: if isValidId(notifId) && isAdmin() && isValidNotification(incoming(), notifId)
         && incoming().id == existing().id

@@ -138,7 +138,7 @@ export function isAdminEmail(email: string | null | undefined): boolean {
 
 export interface AppUser {
   uid: string;
-  authMode: 'google' | 'number';
+  authMode: 'google' | 'number' | 'guest';
   name: string;
   email: string;
   phone: string;

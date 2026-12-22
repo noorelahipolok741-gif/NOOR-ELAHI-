@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { AlertTriangle, Camera, Check, Copy, Eye, EyeOff, Loader2, Lock, Mail, Phone, RotateCcw, User, WifiOff } from 'lucide-react';
+import { AlertTriangle, Camera, Check, Copy, Eye, EyeOff, Loader2, Lock, Mail, Phone, RotateCcw, User, WifiOff, X } from 'lucide-react';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { useBackOverlay } from '../hooks/useBackHandler';
 
@@ -20,6 +20,7 @@ interface AuthSuitcaseScreenProps {
     photoUrl: string;
   }) => Promise<void>;
   onOpenReportModal?: () => void;
+  onClose?: () => void;
   authLoading: boolean;
   authError: string;
   unauthorizedDomain?: string;
@@ -114,6 +115,7 @@ export const AuthSuitcaseScreen: React.FC<AuthSuitcaseScreenProps> = ({
   onEmailLogin,
   onNumberLogin,
   onOpenReportModal,
+  onClose,
   authLoading,
   authError,
   unauthorizedDomain,
@@ -300,6 +302,18 @@ export const AuthSuitcaseScreen: React.FC<AuthSuitcaseScreenProps> = ({
           transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
           className="w-full max-w-md space-y-5"
         >
+          {onClose && (
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={onClose}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900/85 hover:bg-slate-800 border border-slate-700/80 px-3.5 py-2 text-xs font-semibold text-slate-200 backdrop-blur-md transition active:scale-[0.97]"
+              >
+                <X className="w-3.5 h-3.5 text-cyan-300" />
+                <span>লগইন ছাড়াই ফিরুন</span>
+              </button>
+            </div>
+          )}
           {!isOnline && (
             <div className="rounded-2xl bg-amber-500/12 border border-amber-500/35 backdrop-blur-md px-3.5 py-2.5 flex items-center justify-center gap-2 text-xs font-medium text-amber-200">
               <WifiOff className="w-4 h-4 text-amber-400 shrink-0" />
